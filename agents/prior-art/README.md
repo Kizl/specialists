@@ -1,7 +1,7 @@
 # Prior art
 
-When a task starts, this agent looks for what already exists, in the repo and in the package registry, and tells
-the coding agent before it builds its own.
+When a task starts, this agent looks for what already exists, in the repo and in the world, and tells the coding agent.
+Nobody has to ask for it: "build a waiting room service" is enough.
 
 It is an MCP server with one tool, `review`, started by [skill-issue](https://github.com/Kizl/skill-issue). It needs
 Python 3.9+ and a signed-in `claude` command. There is nothing else to install.
@@ -13,8 +13,14 @@ Python 3.9+ and a signed-in `claude` command. There is nothing else to install.
 2. **Search.** A read-only agent looks through the repo for code that already does it. It can read, grep and glob inside
    the project, and nothing else. It can't read `.env*`, `*.pem` or `*.key` files, and the project's own hooks and
    instructions aren't loaded.
+   If the task is to build or design a whole system of a kind others have built, a second agent searches the web for products,
+   open source projects and libraries. That happens once per session for each question.
 3. **Check.** Code, not the model, decides what is passed on. The quoted line must be in the file it names. A library must
-   be in its registry (npm, PyPI or Go) and, on npm, not deprecated. Anything the agent started using in the meantime is dropped.
+   be in its registry (npm, PyPI or Go) and, on npm, not deprecated. A link
+   must open, and a GitHub project's stars, last push and archived state come from GitHub. Projects with under 100 stars are
+   marked unproven, and at most one is passed on. Anything the agent started using in the meantime is dropped.
+
+Outside a git repo it never looks at files, so a session started in your home folder isn't searched.
 
 It also answers when the coding agent uses `consult` or `share_context`. All of it is advice; it never blocks.
 
@@ -29,13 +35,15 @@ Add this to `~/.skill-issue/config.json` for every repo, or to a repo's `.skill-
   "share": ["prompt", "context"]}}}
 ```
 
-`share` is your consent for it to see your prompts. They go to Claude through your own login, as they already do. Only the
-name of a suggested library is sent to a package registry.
+`share` is your consent for it to see your prompts. They go to Claude through your own login, as they already do. Two
+things go further: the name of a suggested library goes to its package registry, and a generic question goes to a web search. The
+question is written by a model told to leave out names and anything confidential; it is in the log as `question`. Nothing checks
+that, so turn this agent off in repos where even the kind of system you are building is secret.
 
 To run one copy for every session, start `python3 prior_art.py --http 127.0.0.1:7610` and use
 `"url": "http://127.0.0.1:7610/mcp"` in place of `command` and `args`.
 
-`PRIOR_ART_MODEL` changes the model (default `claude-haiku-5-5`).
+`PRIOR_ART_MODEL` changes the model (default `claude-haiku-5-5`), and `PRIOR_ART_WEB_MODEL` the one for web research.
 
 ## What to expect
 
@@ -43,8 +51,12 @@ Measured on 2026-12-13:
 
 - It takes about 15 seconds and $0.001 per task, or 3 seconds when there is nothing to say. The coding agent keeps
   working meanwhile, so advice lands on one of its next steps, sometimes after it has begun writing.
-- On the test cases, three runs each, it made 30 of 30 expected finds and stayed silent on 24 of 24 routine tasks.
-- In 36 real Sonnet 5.5 sessions on six harder tasks, the agent reused what existed in 12 of 18 runs with it and 9 of 18
+- Web research takes 35 to 60 seconds and about $0.20 to $0.30. Claude has often finished a short design by then, and is
+  woken with the results.
+- Asked only to "kick off development of a waiting room service", with no mention of prior art, Sonnet 5.5 weighed buying or
+  adopting in 3 of 3 runs with it and 0 of 3 without.
+- On the repo test cases, three runs each, it made 30 of 30 expected finds and stayed silent on 24 of 24 routine tasks.
+- In 36 real Sonnet 5.5 sessions on six harder tasks in existing repos, the agent reused what existed in 12 of 18 runs with it and 9 of 18
   without. That is a small sample. Sonnet finds most things by itself; the gain came from one helper it otherwise missed
   and one library. When it declined a suggested library, it said why.
 

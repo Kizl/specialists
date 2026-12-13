@@ -23,7 +23,7 @@ All three are advisory: the agent is told, but doesn't have to wait for them.
 
 | Specialist | Principle | Does | Speaks |
 |---|---|---|---|
-| [`prior-art`](agents/prior-art) | Look for prior art before building | searches the repo and package registries for what the task is about to rebuild | when a task starts, or when the agent asks |
+| [`prior-art`](agents/prior-art) | Look for prior art before building | finds code, libraries, products and projects that already do what the task is about to build | when a task starts, or when the agent asks |
 
 ## Use with skill-issue
 

@@ -66,6 +66,13 @@ class Workflow(unittest.TestCase):
     def test_short_messages_cost_nothing(self):
         self.assertEqual(self.run_with(task="yes, do it"), ([], 0))
 
+    def test_folders_outside_git_are_never_searched(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pa, "ask", return_value=(json.dumps({"research": True, "needs": ["x"]}), 0)) as ask:
+            Path(d, "private.txt").write_text("x")
+            self.assertEqual(pa.research(d, "call the shipping API with retries"), [])
+            self.assertEqual(ask.call_count, 1)
+            self.assertNotIn("private.txt", ask.call_args[0][0])
+
     def test_unknown_library_and_invented_code_are_dropped(self):
         with mock.patch.object(pa, "check_library", return_value=None):
             out, _ = self.run_with({"research": True, "needs": ["retry"], "library": {"name": "nope", "for": "retry"}},
@@ -89,6 +96,58 @@ class Workflow(unittest.TestCase):
             Path(d, "a.ts").write_text("old\nedited\n")
             Path(d, "b.ts").write_text("created\n")
             self.assertEqual(set(pa.new_code(d).split()), {"edited", "created"})
+
+
+class Landscape(unittest.TestCase):
+    PLAN = json.dumps({"research": True, "needs": ["queue"], "landscape": "What queues exist?"})
+    OPTION = {"name": "Q", "kind": "product", "url": "https://example.com/q", "fit": "all of it", "gap": "costs money"}
+
+    def run_with(self, ask, session="", times=1):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pa, "ask", side_effect=ask) as m, \
+                mock.patch.object(pa, "opens", side_effect=lambda u: "dead" not in u):
+            return [pa.research(d, "build a secret waiting room for AcmeCo", session) for _ in range(times)], m
+
+    def answer(self, prompt, cwd=None, tools="", timeout=0, model=""):
+        if tools != "WebSearch":
+            return self.PLAN, 0
+        self.assertNotIn("AcmeCo", prompt)
+        return json.dumps({"options": [{**self.OPTION, "name": "Gone", "url": "https://dead.example.com"}, self.OPTION]}), 0
+
+    def test_works_in_an_empty_folder_and_drops_dead_links(self):
+        (out,), _ = self.run_with(self.answer)
+        self.assertEqual([f["ref"] for f in out], ["https://example.com/q"])
+        self.assertNotIn("Gone", out[0]["message"])
+
+    def test_unproven_projects_come_last_and_only_one_is_kept(self):
+        def stars(url):
+            return {"stargazers_count": 9000 if "big" in url else 2, "pushed_at": "2026-01-01T00:00:00Z", "archived": "big" in url}
+        options = [{"name": n, "url": f"https://github.com/x/{n}"} for n in ("tiny", "small", "big")]
+        with mock.patch.object(pa, "fetch", side_effect=stars), mock.patch.object(pa, "ask", return_value=(json.dumps({"options": options}), 0)):
+            found, _ = pa.landscape("q")
+        self.assertEqual(found["ref"], "https://github.com/x/big")
+        self.assertIn("ARCHIVED", found["message"])
+        self.assertIn("tiny (option; 2 stars, last push 2026-01-01, license none stated, unproven)", found["message"])
+        self.assertNotIn("small", found["message"])
+
+    def test_searches_once_per_session(self):
+        outs, ask = self.run_with(self.answer, "s-once", 2)
+        self.assertEqual(outs[0], outs[1])
+        self.assertEqual(sum(c.kwargs.get("tools") == "WebSearch" for c in ask.call_args_list), 1)
+        self.assertIn("- What queues exist?", ask.call_args_list[-1][0][0])
+
+    def test_a_failed_search_is_not_fatal_and_can_be_retried(self):
+        def broken(prompt, cwd=None, tools="", timeout=0, model=""):
+            if tools == "WebSearch":
+                raise RuntimeError("offline")
+            return self.PLAN, 0
+        self.assertEqual(self.run_with(broken, "s-retry")[0], [[]])
+        self.assertEqual(len(self.run_with(self.answer, "s-retry")[0][0]), 1)
+
+    def test_links_to_private_places_are_never_opened(self):
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=AssertionError("opened")):
+            for url in ("http://example.com", "https://127.0.0.1/", "https://localhost/", "https://10.0.0.1/", "https://[::1]/",
+                        "https://a:b@example.com/", "https://example.com:8443/", "file:///etc/hosts", ""):
+                self.assertFalse(pa.opens(url), url)
 
 
 class Protocol(unittest.TestCase):

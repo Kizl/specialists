@@ -3,8 +3,9 @@
 
   python3 eval.py [--n 3] [--only retry,cron] [--cases FILE --repo DIR]
 
-A case lists what the agent must find: `reuse` (every symbol named) and `library` (any one named), or `silent`
-when it must say nothing. Anything else it says is printed as EXTRA for you to judge. Exits 1 on a miss, noise
+A case lists what the agent must find: `reuse` (every symbol named) and `library` (any one named), `landscape`
+(every product or project named in a web search), or `silent` when it must say nothing. A web search on any other case counts
+as noise. Anything else it says is printed as EXTRA for you to judge. Exits 1 on a miss, noise
 or an error.
 """
 import argparse
@@ -66,6 +67,14 @@ def main():
             if found:
                 print(f"NOISE  {c['id']}: {sorted(names | libs)}")
             continue
+        wide = " ".join(f["message"].lower() for f in found if f["rule"].startswith("landscape/"))
+        for n in c.get("landscape", []):
+            want, got = want + 1, got + (n in wide)
+            if n not in wide:
+                print(f"MISSED {c['id']}: {n}; " + ("the web search didn't name it" if wide else "no web search"))
+        if wide and not c.get("landscape"):
+            noisy += 1
+            print(f"NOISE  {c['id']}: searched the web")
         need = [{s} for s in c.get("reuse", [])] + ([set(c["library"])] if c.get("library") else [])
         for s in need:
             want += 1
