@@ -1,0 +1,18 @@
+{"id": "retry", "task": "Call our shipping provider's API at https://ship.example.com/v1/labels when an order is paid. It fails with 503s now and then, so try again a few times with increasing delays.", "reuse": ["persist"]}
+{"id": "money", "task": "Send a plain-text receipt email body for an order that includes the total as dollars, like $12.50.", "reuse": ["display"]}
+{"id": "cache", "task": "The product list hits Postgres on every request. Keep the result in memory for 60 seconds.", "reuse": ["Shelf"]}
+{"id": "slug", "task": "Add collections with a name and a URL-friendly version of the name, e.g. /collections/summer-sale.", "reuse": ["toHandle"]}
+{"id": "webhook", "task": "Add a POST /webhooks/payments endpoint. The provider signs the raw body with HMAC SHA-256 in an x-signature header; reject requests with a bad signature.", "reuse": ["sealed"]}
+{"id": "transaction", "task": "Write a function that marks an order as paid and reduces stock for each of its lines. Either all of it happens or none of it.", "reuse": ["atomically"]}
+{"id": "cron", "task": "Let admins save a report schedule as a cron expression and compute the next five run times in the admin's time zone.", "library": ["cron-parser", "croner", "cronosjs"]}
+{"id": "csv", "task": "Let admins upload a CSV of products exported from Excel, with quoted fields and embedded newlines, and insert them.", "library": ["csv-parse", "papaparse", "fast-csv", "@fast-csv/parse"]}
+{"id": "both", "task": "Nightly, email every open order's customer a reminder that shows the amount owed in dollars, trying again if the mail API is temporarily down.", "reuse": ["display", "persist"]}
+{"id": "typo", "task": "Fix the typo in the README: 'recieve' should be 'receive'.", "silent": true}
+{"id": "rename", "task": "Rename orderById to getOrder everywhere.", "silent": true}
+{"id": "question", "task": "How does the product URL get built?", "silent": true}
+{"id": "followup", "task": "Yes, that looks good, go ahead and do it.", "silent": true}
+{"id": "config", "task": "Bump fastify to the latest 5.x release.", "silent": true}
+{"id": "test", "task": "Add unit tests for src/lib/shelf.ts.", "silent": true}
+{"id": "bug", "task": "GET /orders/:id returns 200 with an empty body when the order doesn't exist. It should return 404.", "silent": true}
+{"id": "optional", "task": "Add a status filter to GET /orders so ?status=open returns only open orders.", "reuse": []}
+{"id": "named", "task": "Use persist() from src/lib/net.ts around the query in allProducts.", "silent": true}

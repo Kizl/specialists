@@ -1,6 +1,6 @@
 #!/bin/sh
 # Links every rule here into skill-issue's user rules, so they apply to each repo you connect.
-# Safe to run again. It won't replace a rule file that isn't a link.
+# Prints how to turn on the agents. Safe to run again. It won't replace a rule file that isn't a link.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 dest="${SKILL_ISSUE_HOME:-$HOME/.skill-issue}/rules"
@@ -16,4 +16,10 @@ for f in "$here"/rules/*.md; do
   ln -sfn "$f" "$to"
   echo "linked $to"
 done
+cat <<END
+
+Agents see your prompts, so they are off until you add them to ${SKILL_ISSUE_HOME:-~/.skill-issue}/config.json:
+
+  {"advisors": {"prior-art": {"command": "python3", "args": ["$here/agents/prior-art/prior_art.py"], "share": ["prompt", "context"]}}}
+END
 exit $status
