@@ -21,3 +21,7 @@
 {"id": "pg-jobs", "task": "Let's design a background job queue on Postgres for our Node app.", "landscape": ["pg-boss", "graphile"]}
 {"id": "decided", "task": "We've decided to use Temporal. Set up a worker project for our order workflow.", "reuse": []}
 {"id": "endpoint", "task": "Write an HTTP handler that returns the server time as JSON.", "reuse": []}
+{"id": "vague", "task": "I want to build a waiting room.", "silent": true, "empty": true, "waits": true}
+{"id": "lobby", "task": "I want to build a waiting room.\n\nThe agent asked the user, who answered:\nQ: The project is empty, so I need to know: what kind of waiting room do you want to build?\nA: Game or social space\n   (Game or social space: A lobby where players or visitors gather, see who is there, and chat or ready up before something starts.)\nQ: How far should the first version go?\nA: redis for storage\n", "landscape": [], "any": ["colyseus", "nakama", "boardgame.io", "playroom", "photon", "playfab", "socket.io"], "empty": true}
+{"id": "direction", "task": "this new tool only borrows a few ideas from our previous product, so don't treat that one as the plan for it", "silent": true}
+{"id": "go-fix", "task": "go fix all 3 and then show me what changed", "silent": true}

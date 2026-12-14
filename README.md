@@ -19,11 +19,21 @@ There are two kinds:
 
 All three are advisory: the agent is told, but doesn't have to wait for them.
 
+Each also has an agent, below, that judges by the same text with the rest of the repo in view. Use one or the other: with both
+on, the coding agent hears everything twice.
+
 ## Agents
 
 | Specialist | Principle | Does | Speaks |
 |---|---|---|---|
 | [`prior-art`](agents/prior-art) | Look for prior art before building | finds code, libraries, products and projects that already do what the task is about to build | when a task starts, or when the agent asks |
+| [`structure`](agents/structure) | Logic is separate from IO; modules don't know about each other | suggests where the code of a new project should go | when a task starts in a project without code |
+| [`logic-io`](agents/review) | Logic is separate from IO | follows the functions an edit calls, to see whether they do IO | after an edit inside a module |
+| [`module-boundaries`](agents/review) | Modules don't know about each other | resolves every import an edit adds, and finds modules that aren't in a folder called `modules` | after an edit inside a module |
+| [`unknown-errors`](agents/review) | Known errors are handled, unknown errors are raised | checks whether the functions an edit calls hide or return failures it ignores | after an edit to code |
+
+**Agents only advise.** They send messages to the coding agent, which decides what to do and is the only one that changes files. They
+read and search, and nothing else: `agents/kit.py` refuses to give a model a tool that can edit files or run commands.
 
 ## Use with skill-issue
 
@@ -35,9 +45,18 @@ With skill-issue installed, link the rules so they apply to every repo you conne
 
 Edits here then take effect on the next review. Run it again after adding a file.
 
-Agents are off until you add them to skill-issue's config, because they see your prompts. The script prints what to add.
+To use the agents in place of the rules:
+
+```bash
+./install.sh --agents
+```
+
+That removes the rule links and prints what to add to skill-issue's config. Agents are off until you add it.
 
 ## Change a rule
+
+The rule files are the only copy of each principle, so a change here also changes the agent. Test the agents with
+`python3 agents/review/eval.py --n 3 --also evals/cases.jsonl`.
 
 Most false alarms are prevented by the list of what is *not* a violation. After any change, replay the test
 cases from this folder:

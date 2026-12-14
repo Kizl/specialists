@@ -4,7 +4,7 @@
   python3 eval.py [--n 3] [--only retry,cron] [--cases FILE --repo DIR]
 
 A case lists what the agent must find: `reuse` (every symbol named) and `library` (any one named), `landscape`
-(every product or project named in a web search), or `silent` when it must say nothing. A web search on any other case counts
+(every product or project named in a web search; `any` for at least one of a list), or `silent` when it must say nothing. `waits`: it must hold off until the user says what is meant. `empty`: run in an empty repo. A web search on any other case counts
 as noise. Anything else it says is printed as EXTRA for you to judge. Exits 1 on a miss, noise
 or an error.
 """
@@ -45,7 +45,15 @@ def main():
     def one(c):
         t = time.time()
         try:
-            return c, research(str(repo), c["task"]), time.time() - t, None
+            where = str(repo)
+            if c.get("empty"):
+                where = tempfile.mkdtemp(dir=tmp)
+                subprocess.run(["git", "init", "-q", where], check=True)
+            waited = []
+            found = research(where, c["task"], wait=lambda: waited.append(1))
+            if c.get("waits") and not waited:
+                raise AssertionError("should have waited for an answer")
+            return c, found, time.time() - t, None
         except Exception as e:
             return c, [], time.time() - t, e
 
@@ -72,7 +80,12 @@ def main():
             want, got = want + 1, got + (n in wide)
             if n not in wide:
                 print(f"MISSED {c['id']}: {n}; " + ("the web search didn't name it" if wide else "no web search"))
-        if wide and not c.get("landscape"):
+        if c.get("any"):
+            hit = any(n in wide for n in c["any"])
+            want, got = want + 1, got + hit
+            if not hit:
+                print(f"MISSED {c['id']}: none of {c['any']}: {wide[:300] or 'no web search'}")
+        if wide and "landscape" not in c:
             noisy += 1
             print(f"NOISE  {c['id']}: searched the web")
         need = [{s} for s in c.get("reuse", [])] + ([set(c["library"])] if c.get("library") else [])

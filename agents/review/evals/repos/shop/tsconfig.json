@@ -1,0 +1,4 @@
+{
+  // aliases
+  "compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["src/modules/*"], "@lib/*": ["src/lib/*"]}},
+}

@@ -61,7 +61,8 @@ class Workflow(unittest.TestCase):
 
     def test_routine_work_stops_after_triage(self):
         self.assertEqual(self.run_with({"research": False}), ([], 1))
-        self.assertEqual(self.run_with("sorry, no idea"), ([], 1))
+        with self.assertRaisesRegex(ValueError, "unreadable reply"):
+            self.run_with("sorry, no idea")
 
     def test_short_messages_cost_nothing(self):
         self.assertEqual(self.run_with(task="yes, do it"), ([], 0))
@@ -159,7 +160,7 @@ class Protocol(unittest.TestCase):
                            capture_output=True, text=True, timeout=20)
         out = {m["id"]: m["result"] for m in map(json.loads, r.stdout.splitlines())}
         self.assertEqual(out[1]["tools"][0]["inputSchema"]["properties"]["event"]["properties"]["type"]["enum"],
-                         ["task_started", "context_shared", "consult"])
+                         ["task_started", "task_clarified", "file_changed", "context_shared", "consult"])
         self.assertEqual(out[2]["structuredContent"], {"advice": []})
 
 

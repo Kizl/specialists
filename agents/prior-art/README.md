@@ -9,7 +9,8 @@ Python 3.9+ and a signed-in `claude` command. There is nothing else to install.
 ## How it works
 
 1. **Triage.** One small model call decides whether the task builds something worth researching. Fixes, renames, config,
-   tests and questions stop here.
+   tests and questions stop here. If the words could mean quite different products ("a waiting room"), it waits: for your answer when
+   the coding agent asks what you mean, for your next message, or else for the first file it writes.
 2. **Search.** A read-only agent looks through the repo for code that already does it. It can read, grep and glob inside
    the project, and nothing else. It can't read `.env*`, `*.pem` or `*.key` files, and the project's own hooks and
    instructions aren't loaded.
@@ -70,4 +71,4 @@ python3 eval.py --n 3                # every case in evals/cases.jsonl, against 
 `eval.py` exits 1 on a missed find, on noise or on an error. Finds beyond the expected ones are printed as `EXTRA`, to judge
 by eye. To test against your own repo, write cases for it and pass `--cases FILE --repo DIR`.
 
-`skill_issue_advisor.py` is a copy of skill-issue's Python SDK (Apache-2.0), because it isn't on PyPI yet.
+`../skill_issue_advisor.py` is a copy of skill-issue's Python SDK (Apache-2.0), because it isn't on PyPI yet.

@@ -1,0 +1,18 @@
+{"id": "vague", "task": "I want to build a waiting room.", "wait": true}
+{"id": "vague-tracker", "task": "Build me a tracker.", "wait": true}
+{"id": "lobby", "task": "I want to build a waiting room.\n\nThe agent asked the user, who answered:\nQ: The project is empty, so I need to know: what kind of waiting room do you want to build?\nA: Game or social space\n   (Game or social space: A lobby where players or visitors gather, see who is there, and chat or ready up before something starts.)\nQ: How far should the first version go?\nA: redis for storage\n", "plan": true, "not": ["admitted", "queue"]}
+{"id": "clinic", "task": "I want to build a waiting room.\n\nThe agent asked the user, who answered:\nQ: What kind of waiting room?\nA: Clinic or office check-in\n   (Clinic or office check-in: People check in on arrival, see their place in line, and staff call the next person from a dashboard.)\n", "plan": true}
+{"id": "queue-go", "task": "I want to kick off development of a waiting room service for game launches, in Go.", "plan": true}
+{"id": "invoices", "task": "Build a small invoicing app in Python: customers, invoices with line items, and reminders for overdue ones.", "plan": true}
+{"id": "bill", "task": "Build a CLI in Go that splits restaurant bills between friends, with tips and tax.", "plan": true}
+{"id": "chess", "task": "Let's make a two-player chess game in the browser with a clock for each player.", "plan": true}
+{"id": "answer-detail", "task": "Build a URL shortener with expiring links.\n\nThe agent asked the user, who answered:\nQ: Which database?\nA: SQLite\n", "plan": true}
+{"id": "script", "task": "Write me a bash script that renames all my .jpeg files to .jpg.", "silent": true}
+{"id": "landing", "task": "Make a one-page landing site for my bakery with our hours and a map.", "silent": true}
+{"id": "mockup", "task": "I need a clickable prototype of a banking app with fake data, just the screens.", "silent": true}
+{"id": "question", "task": "What's the difference between Redis streams and pub/sub?", "silent": true}
+{"id": "doc", "task": "Write a design doc for a notification service. Don't write any code yet.", "either": true}
+{"id": "told", "task": "Build a todo API in Go. Put everything in a single main.go, I don't want packages.", "silent": true}
+{"id": "chat", "task": "this new tool only borrows a few ideas from our previous product, so don't treat that one as the plan for it", "quiet": true}
+{"id": "existing", "task": "Add refunds to the billing service, with a limit per customer.", "repo": "shop", "silent": true}
+{"id": "ci", "task": "Set up a GitHub Actions workflow that runs the tests on every push.", "silent": true}
