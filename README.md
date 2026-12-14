@@ -35,7 +35,22 @@ on, the coding agent hears everything twice.
 **Agents only advise.** They send messages to the coding agent, which decides what to do and is the only one that changes files. They
 read and search, and nothing else: `agents/kit.py` refuses to give a model a tool that can edit files or run commands.
 
+## What leaves your machine
+
+The agents call models through [Claude Code](https://claude.com/claude-code), with your login and at your cost: mostly `claude-haiku-5-5`, at about $0.001 a call. `prior-art`
+also searches the web, which costs far more (about $0.20 to $0.30 a search), and looks up packages and links it finds.
+
+| Agent | Reads |
+|---|---|
+| `prior-art` | your requests, your answers, what the coding agent shares or asks, and your repo's code. A web search gets a question it writes from these, not your code |
+| `structure` | your requests and answers, and the names of your files |
+| `logic-io`, `module-boundaries`, `unknown-errors` | each edit, and the code it calls. `module-boundaries` rarely needs a model: it reads your docs with one if the repo has no `modules` folder |
+
+None of them read `.env` files, `*.pem` or `*.key`.
+
 ## Use with skill-issue
+
+You need macOS or Linux, Python 3.9 or later, git, and Claude Code, signed in.
 
 With skill-issue installed, link the rules so they apply to every repo you connect:
 
@@ -77,3 +92,7 @@ Keep `unknown-errors` advisory. A fix inside a catch body leaves the quoted `cat
 - Modules drawn around business capabilities, and business logic kept out of technical code.
 - Parsing outside data at the boundary, and declaring known errors.
 - Test tiers, backwards-compatible releases, and the cost of distance, such as a remote call inside a loop.
+
+## License
+
+[Apache-2.0](LICENSE).
