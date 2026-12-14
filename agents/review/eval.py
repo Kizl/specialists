@@ -4,7 +4,8 @@
   python3 eval.py [--n 3] [--only io-helper,alias] [--principle logic-io] [--also ../../evals/cases.jsonl]
 
 Each case makes one edit in a copy of a small repo from evals/repos. `flag` lists the lines that must be reported; anything
-else is a false alarm. `because` is the other file the message must point to. Exits 1 on a miss, a false alarm or an error. --also replays rule cases, which have a diff and no repo.
+else is a false alarm. `files` is what else has changed by then, such as the file code was moved out of. `mention`: it must note, as context, that moved code
+already had a problem; otherwise it mustn't. `because` is the other file the message must point to. Exits 1 on a miss, a false alarm or an error. --also replays rule cases, which have a diff and no repo.
 """
 import argparse
 import collections
@@ -36,12 +37,14 @@ def setup(case, tmp):
     def git(*a):
         return subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.com", *a], check=True, capture_output=True, text=True).stdout
     git("init", "-q"), git("add", "-A"), git("commit", "-qm", "x", "--allow-empty")
+    for name, text in (case.get("files") or {}).items():  # what else has changed by then, such as the file code was moved out of
+        (d / name).write_text(text)
     f = d / case["file"]
     f.parent.mkdir(parents=True, exist_ok=True)
     if "content" in case:
         f.write_text(case["content"])
         git("add", "-AN")
-        diff = git("diff")
+        diff = git("diff", "--", case["file"])
         diff = diff[diff.index("--- "):].replace("--- /dev/null", f"--- a/{case['file']}")
     else:  # a whole new file, given as a diff
         diff = case["diff"]
@@ -76,7 +79,7 @@ def main():
         t = time.time()
         try:
             root, diff, added = setup(c, tmp)
-            return c, review_change(c["principle"], root, c["file"], diff, added), time.time() - t, None
+            return c, review_change(c["principle"], root, c["file"], diff, added, session=root), time.time() - t, None
         except Exception as e:
             return c, [], time.time() - t, e
 
@@ -92,6 +95,11 @@ def main():
             t["errors"] += 1
             print(f"ERROR        {c['id']}: {e}")
             continue
+        mentioned = [f for f in found if f.get("kind") == "context"]
+        found = [f for f in found if f.get("kind") != "context"]
+        if mentioned and not c.get("mention") or c.get("mention") and not mentioned:
+            t["mention"] += 1
+            print(f"MENTION      {c['id']}: {'said' if mentioned else 'should have said'} that the code already had a problem")
         said = {clean(f["evidence"]): f for f in found if f["confidence"] >= 0.7}
         expected = set()
         for want in c.get("flag") or []:  # a list means any of these lines will do
@@ -118,7 +126,7 @@ def main():
         print(f"{p:18} caught {t['got']}/{t['want']}   false alarms {t['noisy']}/{t['runs']} reviews   errors {t['errors']}"
               f"   avg {t['secs'] / t['runs']:.1f}s   ${cost[p] / t['runs']:.4f} per review")
     shutil.rmtree(tmp)
-    sys.exit(any(t["got"] < t["want"] or t["noisy"] or t["errors"] for t in tally.values()))
+    sys.exit(any(t["got"] < t["want"] or t["noisy"] or t["errors"] or t["mention"] for t in tally.values()))
 
 
 if __name__ == "__main__":

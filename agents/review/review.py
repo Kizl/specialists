@@ -14,8 +14,13 @@ The other two work in steps:
 2. Look up: if there are any, a read-only agent opens them and follows what they call.
 3. Check: code confirms each claim. The quoted line must be one the edit added, and the line it blames in another file
    must be there. Anything else is dropped.
+
+All three judge what an edit did to the code, not the state of code it only moved. origin.py says which lines came from elsewhere in the
+repo, and POLICY says what that means for each principle. `--scope touched` also mentions problems in code that only moved.
 """
+import argparse
 import os
+import posixpath
 import re
 import sys
 import time
@@ -24,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kit import MODEL, ask, in_git, log, parse  # noqa: E402
 from layout import CODE, SKIP, Resolver, imports, module_of, module_parents  # noqa: E402
+from origin import says, trace, unchanged  # noqa: E402
 from skill_issue_advisor import Advice, Advisor  # noqa: E402
 
 RULES = Path(__file__).resolve().parents[2] / "rules"
@@ -44,7 +50,7 @@ READ = """Review a change against this principle, and only this principle:
 %(diff)s
 </change>
 
-Do two things.
+%(moves)sDo two things.
 
 1. `findings`: added lines (marked +) that break the principle, judged from this change alone. If what a function in this repo does
    decides it, or would change the advice, put the line in `look_up` and not here.
@@ -54,7 +60,7 @@ Do two things.
 
 Reply with ONLY this JSON, no prose. Both lists are often empty.
 {"findings": [{"rule": "<%(ids)s>", "line": "<the added line, copied exactly, without the +>", "message": "<what is wrong, one sentence>",
-   "fix": "<what to do, one sentence>", "confidence": 0.0-1.0}],
+   "fix": "<what to do, one sentence, no larger than this change>", "confidence": 0.0-1.0}],
  "look_up": [{"name": "<function or method>", "line": "<the added line that uses it, copied exactly, without the +>"}]}"""
 
 LOOK = """Review a change against this principle, and only this principle:
@@ -67,7 +73,7 @@ LOOK = """Review a change against this principle, and only this principle:
 %(diff)s
 </change>
 
-The verdict on these lines depends on code elsewhere in this repository:
+%(moves)sThe verdict on these lines depends on code elsewhere in this repository:
 %(lines)s
 
 Open the definition of each one, starting from %(file)s and its imports, and follow what it calls within this repo if that decides it.
@@ -102,8 +108,32 @@ LOOKS = {
 }
 
 
+# What moved code means to each principle, for the model. What it means for the result is in old_problem().
+POLICY = {
+    "logic-io": "What matters is where the code is now. Code that was fine elsewhere breaks the principle if it does IO inside a module.",
+    "unknown-errors": "A problem the original already had isn't this change's doing: leave it out. Look for what got lost on the way: an error the original "
+                      "raised, checked or passed on, and this version doesn't. Judge this version's line against the original's, and say in the message what the original did.",
+}
+
+MOVED = """This change moves existing code. This is what was different in the original (-) and is different here (+), ignoring indentation:
+
+%(diffs)s
+
+%(policy)s%(lost)s
+
+"""
+
+
 def clean(line):
     return " ".join(str(line or "").split())
+
+
+LOST = """
+
+This error handling was in the original and is missing here. For each one, find the added line whose failure now goes unnoticed, usually the one named, and report it,
+unless the error is still handled in another way:
+%s"""
+HANDLES = re.compile(r"\berr(or)?\b|\b(catch|except|throw|raise|panic|reject|assert)\b|\bdefault:|\.ok\b|instanceof", re.I)
 
 
 def added_line(added, quote):
@@ -115,7 +145,7 @@ def added_line(added, quote):
 
 # --- module-boundaries ---------------------------------------------------------
 
-def boundaries(root, file, added):
+def boundaries(root, file, added, moves):
     parents = module_parents(root)
     here = module_of(file, parents)
     if not here:
@@ -124,9 +154,18 @@ def boundaries(root, file, added):
     if not path.is_file():
         return []
     new, out, resolver = {a.line: a.text for a in added}, [], Resolver(root)
+    # Splitting up a module takes its imports along. What the moved code's old file imported, in this same module, isn't a new dependency.
+    had = set()
+    for m in moves:
+        if module_of(m.path, parents) == here:
+            had |= {resolver.resolve(m.path, spec) for _, spec in imports(m.path, "\n".join(m.original))}
+    firm = posixpath.basename(here.rsplit("/", 1)[0]) == "modules"  # not when a model worked out from the docs what the modules are
     for line, spec in imports(file, path.read_text(errors="replace")):
         target = line in new and resolver.resolve(file, spec)
         if not target or target == here or target.startswith(here + "/") or module_of(target, parents) == here or not (target.endswith(CODE) or target in resolver.dirs):
+            continue
+        if target in had:
+            log(review="module-boundaries", file=file, moved_with_its_import=target)
             continue
         name, other = here.rsplit("/", 1)[1], module_of(target + ("" if target.endswith(CODE) else "/"), parents)
         if other:
@@ -135,7 +174,7 @@ def boundaries(root, file, added):
         else:
             rule, message = "no-outward-import", f"The `{name}` module imports {target}, which is outside it."
             fix = f"Have it passed in through a port `{name}` declares, or define what it needs inside the module."
-        out.append(dict(rule=rule, evidence=new[line], message=message, fix=fix, confidence=0.95))
+        out.append(dict(rule=rule, evidence=new[line], message=message, fix=fix, confidence=0.95, enforcement="required" if firm else ""))
     return out
 
 
@@ -178,11 +217,25 @@ def finding(f, added, ids, root=None):
     return dict(rule=f["rule"] if f.get("rule") in ids else ids[0], evidence=line, message=message, fix=str(f.get("fix") or ""), confidence=confidence, proof=where), ""
 
 
-def judge(root, name, file, diff, added):
+def old_problem(name, came_from, parents):
+    """Whether a problem in a line that moved here unchanged was already a problem where it came from."""
+    return bool(module_of(came_from, parents)) if name == "logic-io" else True
+
+
+def judge(root, name, file, diff, added, lines, moves, scope):
     look = LOOKS[name]
-    if look["in_module"] and not module_of(file, module_parents(root)):
+    parents = module_parents(root) if look["in_module"] else {}
+    if look["in_module"] and not module_of(file, parents):
         return []
-    start, about = time.time(), dict(name=name, ids=" | ".join(rule_ids(name)), body=principle(name), file=file, diff=diff[:MAX_DIFF])
+    old = {a.line: lines[a.line].source for a in added if unchanged(a.line, added, lines) and old_problem(name, lines[a.line].source.path, parents)}
+    if scope == "new" and all(a.line in old and old[a.line].gone for a in added if says(a.text)):
+        log(review=name, file=file, silent="only moves code that was already here")
+        return []
+    start, about = time.time(), dict(name=name, ids=" | ".join(rule_ids(name)), body=principle(name), file=file, diff=diff[:MAX_DIFF], moves="")
+    if changed := [m for m in moves if m.diff]:
+        gaps = [(after, [l for l in gap if l.strip("{}() ;")]) for m in changed for after, gap in m.lost if any(HANDLES.search(l) for l in gap)] if name == "unknown-errors" else []
+        listed = "\n".join(f"- after `{after}`: `{' / '.join(gap[:5])}`" for after, gap in gaps[:8])
+        about["moves"] = MOVED % dict(policy=POLICY[name], lost=LOST % listed if gaps else "", diffs="\n\n".join(f'<original file="{m.path}">\n{m.diff[:6000]}\n</original>' for m in changed[:6]))
     text, cost = ask(READ % dict(about, hint=look["hint"]), model=MODEL, system=SYSTEM)
     d = parse(text, "{", "}")
     out, dropped, ids = [], [], rule_ids(name)
@@ -203,28 +256,53 @@ def judge(root, name, file, diff, added):
         text, more = ask(LOOK % dict(about, lines=lines, question=look["question"]), cwd=root, tools="Read,Grep,Glob", model=MODEL, system=SYSTEM)
         cost += more
         keep(parse(text, "[", "]"), root)
-    log(review=name, file=file, looked_up=[l["name"] for l in open_], found=[f["rule"] for f in out], dropped=dropped,
+    out, moved = split(out, added, old, scope, root, file)
+    log(review=name, file=file, moved=moved, looked_up=[l["name"] for l in open_], found=[f["rule"] for f in out], dropped=dropped,
         cost=round(cost, 5), seconds=round(time.time() - start, 1))
     return out
 
 
-def review_change(name, root, file, diff, added):
+def split(found, added, old, scope, root, file):
+    """Turn problems that were already there into at most one note per place they came from, or leave them out."""
+    new, notes, moved = [], {}, []
+    for f in found:
+        at = [a.line for a in added if a.text == f["evidence"]]
+        if not at or not all(i in old for i in at):
+            new.append(f)
+            continue
+        src = old[at[0]]
+        moved.append(f"{src.path}: {clean(f['evidence'])[:80]}")
+        if scope == "touched" or not src.gone:
+            notes.setdefault((f["rule"], src.path), []).append(f)
+    for (rule, path), fs in notes.items():
+        listed = "\n".join(f"    * `{clean(f['evidence'])}`: {f['message']}" for f in fs[:4])
+        new.append(dict(kind="context", rule=rule, evidence=fs[0]["evidence"], confidence=fs[0]["confidence"], fix="", ref=path if Path(root, path).is_file() else file,
+                        message=f"This code was already in {path}, with a problem it already had:\n{listed}\n"
+                                "    If you're moving it, leave it as it is, so the move changes nothing, and mention it to the user at the end. If you're copying it, don't copy the problem."))
+    return new, moved
+
+
+def review_change(name, root, file, diff, added, session="", scope="new"):
     if not file.endswith(CODE) or SKIP.search(file) or TEST.search(file) or not added or not in_git(root):
         return []
-    return boundaries(root, file, added) if name == "module-boundaries" else judge(root, name, file, diff, added)
+    lines, moves = trace(root, file, added, diff, session)
+    return boundaries(root, file, added, moves) if name == "module-boundaries" else judge(root, name, file, diff, added, lines, moves, scope)
 
 
 def main():
     names = ["module-boundaries", *LOOKS]
-    if len(sys.argv) < 2 or sys.argv[1] not in names:
-        sys.exit(f"usage: review.py {'|'.join(names)} [--http HOST:PORT]")
-    name = sys.argv[1]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("name", choices=names)
+    ap.add_argument("--scope", choices=["new", "touched"], default="new", help="new: problems this change made. touched: also mention, once, those in code it only moved")
+    a = ap.parse_args()
+    name = a.name
     advisor = Advisor(name, events=["file_changed"], version="0.1.0", description=f"Reviews edits against one principle: {name}.")
 
     @advisor.review
     def review(event):
-        return [Advice.violation(f["rule"], evidence=f["evidence"], message=f["message"], fix=f["fix"], confidence=f["confidence"])
-                for f in review_change(name, event.project, event.file, event.diff, event.added)]
+        return [Advice.context(f["rule"], ref=f["ref"], message=f["message"], confidence=f["confidence"]) if f.get("kind") == "context" else
+                Advice.violation(f["rule"], evidence=f["evidence"], message=f["message"], fix=f["fix"], confidence=f["confidence"], enforcement=f.get("enforcement", ""))
+                for f in review_change(name, event.project, event.file, event.diff, event.added, event.session, a.scope)]
 
     advisor.run()
 

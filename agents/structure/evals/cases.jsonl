@@ -16,3 +16,11 @@
 {"id": "chat", "task": "this new tool only borrows a few ideas from our previous product, so don't treat that one as the plan for it", "quiet": true}
 {"id": "existing", "task": "Add refunds to the billing service, with a limit per customer.", "repo": "shop", "silent": true}
 {"id": "ci", "task": "Set up a GitHub Actions workflow that runs the tests on every push.", "silent": true}
+{"id": "split-till", "repo": "till", "task": "src/till.ts has grown too big. Split it up so the rules can be tested without the network.", "plan": true, "has": ["src/till.ts"]}
+{"id": "split-ledger", "repo": "till", "task": "Refactor ledger/ledger.go so that settling can be tested without touching the disk.", "plan": true, "has": ["ledger/"]}
+{"id": "feature", "repo": "till", "task": "Add a refund function to till.ts that calls the gateway and returns a status, and split the receipt amount from the tax on the receipt.", "silent": true}
+{"id": "move-named", "repo": "till", "task": "Move discount out of src/till.ts into src/discount.ts and update the imports.", "silent": true}
+{"id": "rename", "repo": "till", "task": "Rename statusLabel to labelFor everywhere, it's too long a name.", "silent": true}
+{"id": "fix-split", "repo": "till", "task": "Fix the bug where splitting a bill between two cards charges the first one twice.", "silent": true}
+{"id": "spelled-out", "repo": "till", "task": "Split src/till.ts into src/rates.ts with loadRates and priceInEuro, src/charge.ts with charge and statusLabel, and src/receipt.ts with the rest.", "silent": true}
+{"id": "ask-split", "repo": "till", "task": "Do you think till.ts is too big? What would you split out first?", "either": true}

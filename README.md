@@ -27,10 +27,13 @@ on, the coding agent hears everything twice.
 | Specialist | Principle | Does | Speaks |
 |---|---|---|---|
 | [`prior-art`](agents/prior-art) | Look for prior art before building | finds code, libraries, products and projects that already do what the task is about to build | when a task starts, or when the agent asks |
-| [`structure`](agents/structure) | Logic is separate from IO; modules don't know about each other | suggests where the code of a new project should go | when a task starts in a project without code |
+| [`structure`](agents/structure) | Logic is separate from IO; modules don't know about each other | suggests where code should go, in a new project or when existing code is reorganised | when such a task starts |
 | [`logic-io`](agents/review) | Logic is separate from IO | follows the functions an edit calls, to see whether they do IO | after an edit inside a module |
 | [`module-boundaries`](agents/review) | Modules don't know about each other | resolves every import an edit adds, and finds modules that aren't in a folder called `modules` | after an edit inside a module |
 | [`unknown-errors`](agents/review) | Known errors are handled, unknown errors are raised | checks whether the functions an edit calls hide or return failures it ignores | after an edit to code |
+
+**In existing code, agents judge the change and not what was there before.** Code that only moved isn't new code, and [each reviewer](agents/review#what-counts-as-its-business)
+has its own policy for it. The rules can't tell the difference: they see only the diff.
 
 **Agents only advise.** They send messages to the coding agent, which decides what to do and is the only one that changes files. They
 read and search, and nothing else: `agents/kit.py` refuses to give a model a tool that can edit files or run commands.
@@ -43,7 +46,7 @@ also searches the web, which costs far more (about $0.20 to $0.30 a search), and
 | Agent | Reads |
 |---|---|
 | `prior-art` | your requests, your answers, what the coding agent shares or asks, and your repo's code. A web search gets a question it writes from these, not your code |
-| `structure` | your requests and answers, and the names of your files |
+| `structure` | your requests and answers, and the names of your files. When you ask to reorganise code, also that code |
 | `logic-io`, `module-boundaries`, `unknown-errors` | each edit, and the code it calls. `module-boundaries` rarely needs a model: it reads your docs with one if the repo has no `modules` folder |
 
 None of them read `.env` files, `*.pem` or `*.key`.

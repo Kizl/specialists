@@ -23,7 +23,24 @@ parts. One small model call reads the docs to find those, and code checks that t
 3. **Check.** Code drops any claim whose quoted line isn't one the edit added, or whose proof isn't in the file it names. It also
    drops claims the model is less than 80% sure of.
 
-They skip tests, files that aren't TypeScript, JavaScript, Python or Go, and anything outside a git repo. All of it is advice.
+## What counts as its business
+
+The agents judge what an edit did to the code, not the code it was done to. `origin.py` works out which added lines were already in the
+repo, in this file or another, and what changed on the way. It uses git and what it saw earlier in the session, so it doesn't matter
+whether the code was pasted or cut first. Each agent then has its own policy:
+
+| | New code | Code that only moved | Strictness |
+|---|---|---|---|
+| `module-boundaries` | reported | A moved import is a new dependency, and is reported, unless the old file was in the same module and already had it | Required: Claude has to deal with it before it stops. Advice if the modules were worked out from your docs |
+| `logic-io` | reported | Judged by where it is now: IO that moved into a module is reported, IO that was already in one isn't | Advice |
+| `unknown-errors` | reported | Old problems aren't reported. Error handling that got lost on the way is | Advice |
+
+While the original is still there, an agent can't tell a move from a copy. An old problem then gets one note per file it came from: if this is a
+move, leave it as it is; if it's a copy, don't copy the problem.
+
+Add `"--scope", "touched"` to an agent's `args` to hear, once per file, about old problems in code that moved. It has no effect on `module-boundaries`.
+
+They skip tests, files that aren't TypeScript, JavaScript, Python or Go, and anything outside a git repo. They never change files.
 
 ## Turn them on
 
@@ -45,6 +62,11 @@ Measured on 2026-12-13:
   cases were used to improve it, so expect less on new code. The weakest is a Go call whose returned error is ignored: 16 of 20.
 - In the one session that kept its problem, Claude wrote the file with a shell command. skill-issue didn't see those then; in a
   git checkout it does now.
+- In refactors, measured on 2026-12-14: the 23 test cases for moved code had a false alarm in 21 of 46 reviews before the agents knew what had moved, and in none
+  of 69 since, with no real problem missed. These cases were also used to improve it.
+- As a harder test, 18 error checks were deleted, one at a time, from files that Claude had split out of skill-issue's 1,054-line `engine.go`. The agent noticed
+  14 or 15 of them in each of three runs, and said nothing about the 28 files as Claude wrote them.
+- Code that is deleted and doesn't turn up anywhere isn't noticed: the agents look at one edit at a time.
 - If you ask for the very thing a principle forbids, Claude usually does what you asked and adds an `allow` comment saying so.
 - `module-boundaries` takes well under a second, or about 5 when it has to read the docs. The others take 5 to 20 seconds and about $0.001 an edit.
   Claude keeps working meanwhile, and is woken if it has already finished.
@@ -54,6 +76,6 @@ Measured on 2026-12-13:
 ## Change them
 
 ```bash
-python3 -m unittest test_review                        # the checks, no model calls
+python3 -m unittest test_review test_origin            # the checks, no model calls
 python3 eval.py --n 3 --also ../../evals/cases.jsonl   # every case, against the small repos in evals/repos
 ```

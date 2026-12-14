@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Structure: when a new project starts, suggest where its code should go, before the first file is written.
+"""Structure: suggest where code should go, when a project starts and when existing code is reorganised.
 
     python3 structure.py      # stdio: skill-issue starts it per project
 
 The other specialists check code against a structure that is already there. A new project has none, so unless something
 is said at the start, there is nothing for them to check.
 
-1. Code decides whether the project is new: a git repo with next to no code in it. Anywhere else the repo's own structure
-   counts, and this agent stays silent.
+In a new project:
+1. Code decides that it is new: a git repo with next to no code in it.
 2. One small model call decides whether the task builds a program with rules worth separating, and names the modules,
    adapters and entry point for this task. If the task could mean quite different things, it waits for the user's answer.
 3. Code checks the plan and writes the advice. Folders are called `modules` and `adapters`, which is where the
    other specialists look.
+
+In a repo with code, its own structure counts, so this agent stays silent unless the task is to reorganise something:
+1. Code looks for words that say so, and one small model call confirms it and names what is to be reorganised.
+2. A read-only agent reads that code and proposes the parts, a safe order, and what must not get lost. Only for that code, and in the
+   repo's own layout.
+3. Code checks that the lines it says must survive are really there.
 """
 import os
 import re
@@ -27,6 +33,8 @@ from skill_issue_advisor import Advice, Advisor  # noqa: E402
 
 PRINCIPLE = (Path(__file__).parent / "principle.md").read_text()
 MODEL = os.environ.get("STRUCTURE_MODEL", MODEL)
+REORGANISE = re.compile(r"\b(split|refactor\w*|extract\w*|restructur\w*|re-?organi[sz]\w*|reorgani[sz]\w*|modular\w*|decoupl\w*|untangl\w*|separat\w*|break(ing)? (it |this |that |\S+ )?(up|apart|down|into)|"
+                        r"(pull|move|moving)\b.{0,80}\b(out|into|to)|clean(ing)? ?up|too (big|long|large|much)|testable|consolidat\w*)\b", re.I | re.S)
 NEW = 3  # with more code files than this, the project has a structure of its own
 TECHNICAL = re.compile(r"^(shared|common|utils?|helpers?|lib|core|app|server|client|api|db|database|redis|http|ws|web|ui|frontend|backend|"
                        r"services?|models?|controllers?|main|index|logic|domain)$", re.I)
@@ -64,6 +72,50 @@ Reply with ONLY this JSON, no prose. When `applies` is false or `unclear` is tru
 At most 3 modules and 5 adapters. Include only what the task needs now. Don't choose technologies the task leaves open."""
 
 
+SCOPE = """A coding agent got the task below, in a repo that already has code.
+
+<files>
+%(files)s
+</files>
+
+<task>
+%(task)s
+</task>
+
+`reorganise`: true only when the task asks to change how existing code is laid out: splitting a file or module, moving logic out of somewhere, separating rules from IO.
+False for new features, fixes, renames, formatting, questions and background.
+False too when the task asks for anything the program doesn't do yet, even if it also uses words like split or separate: splitting an amount is not splitting code.
+`into`: the files or folders the task says the code should go to, copied exactly from the task. Not the ones it should come out of. Empty if the task doesn't say.
+
+Reply with ONLY this JSON, no prose:
+{"reorganise": true|false, "into": ["<path>"], "target": ["<the files or folders to reorganise, from the list, at most 3>"], "why": "<what the user wants from it, under 20 words>"}"""
+
+SPLIT = """A coding agent is about to reorganise existing code. Read the code and propose how, following this principle:
+
+<principle>
+%(principle)s
+</principle>
+
+<task>
+%(task)s
+</task>
+
+Reorganise only: %(target)s. Read it, and whoever calls it as far as you need. You can only read and search.
+
+The behaviour must stay exactly the same. Follow how this repo already lays out, names and tests its code: where its way differs from the principle's folder names, use its way.
+Propose the smallest split that fully does what the user wants. Leave out improvements nobody asked for.
+Helpers that are already free of IO are the easy part. What matters is the functions where rules and IO are mixed: for each one the task is about, say which decision
+comes out and what it needs passed in (contents, a time, a small interface). Don't put those off because they are harder.
+
+Reply with ONLY this JSON, no prose:
+{"parts": [{"path": "<repo-relative file to create or keep, in this repo's naming>", "holds": "<what goes there, naming the main functions, under 30 words>", "io": true|false}],
+ "order": ["<steps that each leave the code building and its tests passing, under 20 words each>"],
+ "keep": [{"file": "<repo-relative file>", "line": "<a line that is easy to lose or break in this move, copied exactly: an error that is raised or checked, a lock, an order that matters>",
+           "why": "<what goes wrong without it, under 20 words>"}],
+ "leave": "<what the task isn't about and is better left where it is, under 30 words, or an empty string>"}
+At most 5 parts, 5 steps and 4 lines to keep. `io` is true if that part touches the file system, network, processes, the clock or the environment."""
+
+
 def is_new(root):
     if not in_git(root):  # sessions also start in places like the home folder
         return False
@@ -84,11 +136,72 @@ def named(items, limit):
     return list(out.items())[:limit]
 
 
+def split(root, task):
+    """Advice on reorganising code that is already there, as (message, fix), or None."""
+    start = time.time()
+    files = [f for f in list_files(root) if f.endswith(CODE) and not SKIP.search(f)]
+    shown = "\n".join(f"{f} ({size(root, f)} lines)" for f in files[:400])
+    text, cost = ask(SCOPE % dict(files=shown, task=task), model=MODEL, system=SYSTEM, effort="low")
+    d = parse(text, "{", "}")
+    target = [t for t in strs(d.get("target")) if any(f == t or f.startswith(t.rstrip("/") + "/") for f in files)][:3]
+    decided = [p for p in strs(d.get("into")) if p in task and p not in target]  # the user has made the plan, and needs no other
+    if d.get("reorganise") is not True or decided or not target:
+        log(task=task[-80:], silent="the user has decided the layout" if decided else "doesn't reorganise existing code", cost=round(cost, 5), seconds=round(time.time() - start, 1))
+        return None
+    text, more = ask(SPLIT % dict(principle=PRINCIPLE, task=task, target=", ".join(target)), cwd=root, tools="Read,Grep,Glob", model=MODEL, system=SYSTEM, timeout=130, effort="low")  # skill-issue gives up after 150 seconds
+    d = parse(text, "{", "}")
+    parts = [p for p in d.get("parts") or [] if isinstance(p, dict) and re.fullmatch(r"[\w./@-]+", str(p.get("path") or "")) and ".." not in p["path"]][:5]
+    keep, dropped = [], []
+    for k in d.get("keep") or []:
+        at = find(root, k) if isinstance(k, dict) else None
+        keep.append(f"{at}: `{words(k['line'], 160)}` ({words(k.get('why'), 160)})") if at else dropped.append(words(k, 100))
+    log(task=task[-80:], target=target, parts=[p["path"] for p in parts], dropped=dropped, cost=round(cost + more, 5), seconds=round(time.time() - start, 1))
+    if len(parts) < 2:
+        return None
+    lines = [f"{p['path']}{' (does IO)' if p.get('io') is True else ''}: {words(p.get('holds'), 260)}." for p in parts]
+    message = f"A way to split {', '.join(target)}, from reading it. It keeps rules apart from IO, so that they can be tested in memory:\n" + bullets(lines)
+    if steps := strs(d.get("order"))[:5]:
+        message += "\n    In this order, with the tests passing after each step:\n" + "\n".join(f"    {i}. {words(s, 200)}." for i, s in enumerate(steps, 1))
+    if keep:
+        message += "\n    Easy to lose on the way:\n" + bullets(keep[:4])
+    if words(d.get("leave"), 260):
+        message += f"\n    Leave for now: {words(d.get('leave'), 260)}."
+    return message, ("Use it as a starting point: you may know more about this code. Move code as it is and change nothing on the way. If you find problems that were already there, "
+                     "tell the user at the end and don't fix them as part of the move. If the user asked for something else, do that.")
+
+
+def bullets(lines):
+    return "\n".join(f"    * {l}" for l in lines)
+
+
+def strs(v):
+    return [x for x in v if isinstance(x, str) and x.strip()] if isinstance(v, list) else []
+
+
+def size(root, f):
+    try:
+        with open(Path(root, f), errors="replace") as h:
+            return sum(1 for _ in h)
+    except OSError:
+        return 0
+
+
+def find(root, k):
+    """Where a line the model quoted is, as file:line, or None if it isn't in that file."""
+    base, quote = Path(root).resolve(), " ".join(str(k.get("line") or "").split())
+    path = (base / str(k.get("file") or "")).resolve()
+    if len(quote) < 6 or base not in path.parents or not path.is_file():
+        return None
+    return next((f"{path.relative_to(base).as_posix()}:{i}" for i, l in enumerate(path.read_text(errors="replace").splitlines(), 1) if quote in " ".join(l.split())), None)
+
+
 def plan(root, task, wait=None):
     """The advice for a task as (message, fix), or None."""
     start, task = time.time(), task.strip()[:8000]
-    if len(task.split()) < 4 or task.startswith("/") or not is_new(root):
+    if len(task.split()) < 4 or task.startswith("/") or not in_git(root):
         return None
+    if not is_new(root):
+        return split(root, task) if REORGANISE.search(task) else None
     files = "\n".join(list_files(root)[:60]) or "none"
     text, cost = ask(PLAN % dict(principle=PRINCIPLE, files=files, task=task, unclear=UNCLEAR), model=MODEL, system=SYSTEM, effort="low")  # speed matters: the first files come soon
     d = parse(text, "{", "}")
@@ -108,7 +221,7 @@ def plan(root, task, wait=None):
     if words(d.get("entry"), 200):
         lines.append(f"entry point: {words(d.get('entry'), 200)}.")
     message = ("This project has no code yet, so its structure is being decided now. The user's standard is that rules live in modules that do no IO, "
-               "so they can be tested in memory, and that everything else only translates. For this task:\n" + "\n".join(f"    * {l}" for l in lines))
+               "so they can be tested in memory, and that everything else only translates. For this task:\n" + bullets(lines))
     if words(d.get("trap"), 260):
         message += f"\n    Watch for: {words(d.get('trap'), 260)}."
     return message, ("Lay the code out this way from the first file, in folders called `modules` and `adapters` wherever this language keeps its source. "
@@ -116,8 +229,8 @@ def plan(root, task, wait=None):
 
 
 tasks = Tasks()
-advisor = Advisor("structure", events=["task_started", "task_clarified"], version="0.1.0",
-                  description="Suggests where code should go when a new project starts.")
+advisor = Advisor("structure", events=["task_started", "task_clarified"], version="0.2.0",
+                  description="Suggests where code should go, in a new project and when existing code is reorganised.")
 
 
 @advisor.review

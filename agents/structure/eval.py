@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Replay tasks against the agent, in an empty repo. Calls the model for every case.
+"""Replay tasks against the agent, in an empty repo or a copy of one of ../review/evals/repos. Calls the model for every case.
 
   python3 eval.py [--n 3] [--only lobby,script] [--show]
 
 A case says what it should do: `plan`, stay `silent`, `wait` for the user to say what is meant, or be `quiet` (either of those). `not` lists words a plan
-must not contain. Exits 1 on anything else.
+must not contain, `has` those it must. Exits 1 on anything else.
 """
 import argparse
 import contextlib
@@ -53,9 +53,10 @@ def main():
         want = next(k for k in ("plan", "silent", "wait", "quiet", "either") if c.get(k))
         text = found[0].lower() if found else ""
         extra = [w for w in c.get("not", []) if w in text.split("for this task:")[-1]]
-        if (did == "plan" if want == "quiet" else want != "either" and did != want) or extra:
+        lost = [w for w in c.get("has", []) if w not in text]
+        if (did == "plan" if want == "quiet" else want != "either" and did != want) or extra or lost:
             bad += 1
-            print(f"WRONG  {c['id']}: wanted {want}, got {did} {extra or ''}")
+            print(f"WRONG  {c['id']}: wanted {want}, got {did} {extra or ''} {'lacks ' + str(lost) if lost else ''}")
         if a.show and found:
             print(f"--- {c['id']}\n{found[0]}\n")
     spoke = [s for _, f, _, s in results if f] or [0]
