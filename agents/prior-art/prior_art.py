@@ -402,10 +402,13 @@ def review(event):
         return []
     asked = event.type in ("task_started", "task_clarified")
     found = research(event.project, task, event.session, wait=(lambda: tasks.wait(event)) if asked else None)
-    if event.type == "consult":
-        return [Advice.answer(f["rule"], ref=f["ref"], message=f["message"] + (f" {f['fix']}" if f["fix"] else ""),
-                              confidence=f["confidence"]) for f in found]
-    return [Advice.suggestion(f["rule"], ref=f["ref"], message=f["message"], fix=f["fix"], confidence=f["confidence"]) for f in found]
+    return [Advice.note(f["rule"], note_text(f)) for f in found]  # twocents counts a reply to consult as an answer
+
+
+def note_text(f):
+    """What a find says to the agent: what exists, how to use it, and where to look, if the message doesn't say."""
+    text = f["message"] + (f"\n{f['fix']}" if f.get("fix") else "")
+    return text + (f"\nsee: {f['ref']}" if f.get("ref") and f["ref"] not in text else "")
 
 
 if __name__ == "__main__":

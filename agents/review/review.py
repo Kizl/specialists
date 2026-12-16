@@ -289,6 +289,15 @@ def review_change(name, root, file, diff, added, session="", scope="new"):
     return boundaries(root, file, added, moves) if name == "module-boundaries" else judge(root, name, file, diff, added, lines, moves, scope)
 
 
+def advice(f):
+    """A finding as twocents takes it. A problem moved code already had is a note: quoting its line would make it
+    an issue the agent is expected to fix, and moved code should stay as it was."""
+    if f.get("kind") == "context":
+        return Advice.note(f["rule"], f["message"])
+    return Advice.issue(f["rule"], evidence=f["evidence"], text=f["message"] + (f"\nfix: {f['fix']}" if f.get("fix") else ""),
+                        enforcement=f.get("enforcement", ""))
+
+
 def main():
     names = ["module-boundaries", *LOOKS]
     ap = argparse.ArgumentParser()
@@ -300,9 +309,7 @@ def main():
 
     @advisor.review
     def review(event):
-        return [Advice.context(f["rule"], ref=f["ref"], message=f["message"], confidence=f["confidence"]) if f.get("kind") == "context" else
-                Advice.violation(f["rule"], evidence=f["evidence"], message=f["message"], fix=f["fix"], confidence=f["confidence"], enforcement=f.get("enforcement", ""))
-                for f in review_change(name, event.project, event.file, event.diff, event.added, event.session, a.scope)]
+        return [advice(f) for f in review_change(name, event.project, event.file, event.diff, event.added, event.session, a.scope)]
 
     advisor.run()
 

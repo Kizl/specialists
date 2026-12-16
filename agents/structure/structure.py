@@ -239,7 +239,7 @@ def review(event):
     if not task:
         return []
     found = plan(event.project, task, wait=lambda: tasks.wait(event))
-    return [Advice.guidance("layout", message=found[0], fix=found[1], confidence=0.85)] if found else []
+    return [Advice.note("layout", f"{found[0]}\n{found[1]}")] if found else []
 
 
 if __name__ == "__main__":
