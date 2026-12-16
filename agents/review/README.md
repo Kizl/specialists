@@ -67,7 +67,7 @@ Measured on 2026-12-13:
 - As a harder test, 18 error checks were deleted, one at a time, from files that Claude had split out of twocents's 1,054-line `engine.go`. The agent noticed
   14 or 15 of them in each of three runs, and said nothing about the 28 files as Claude wrote them.
 - Code that is deleted and doesn't turn up anywhere isn't noticed: the agents look at one edit at a time.
-- If you ask for the very thing a principle forbids, Claude usually does what you asked and adds an `allow` comment saying so.
+- If you ask for the very thing a principle forbids, Claude usually does what you asked and says so. (Measured when it said so in a code comment; now it is meant to use `decline`, which these runs predate.)
 - `module-boundaries` takes well under a second, or about 5 when it has to read the docs. The others take 5 to 20 seconds and about $0.001 an edit.
   Claude keeps working meanwhile, and is woken if it has already finished.
 - `unknown-errors` is the one most likely to be arguable. Over every source file of two real repos it made 10 notes. One was a real
