@@ -3,6 +3,11 @@
 
     python3 prior_art.py                        # stdio: twocents starts it per project
     python3 prior_art.py --http 127.0.0.1:7610  # one service for every session
+    python3 prior_art.py --start consider       # only tell the agent to look first; research nothing
+
+When triage finds a task worth researching, prior-art tells the coding agent at once. With --start wait (the default) it
+researches in the background and asks the agent to call wait_for_advice before it builds; with --start consider it only
+asks the agent to look for prior art itself, which is instant and costs nothing more.
 
 1. Triage: one small model call decides whether the task builds something worth researching. Most don't.
 2. Search: a read-only agent looks through the repo for code that already does it. If the task is to build a whole
@@ -322,7 +327,7 @@ def research(root, task, session="", wait=None, background=None):
     """Findings for a task, as a list of dicts with rule, ref, message, fix and confidence. If the task could mean quite
     different things, calls wait() and finds nothing: what exists for the wrong meaning is noise.
 
-    With background, triage happens now and the search is handed to background(search), where search() returns the
+    With background, triage happens now and the search is handed to background(search, plan), where search() returns the
     findings; research then returns []."""
     start, task = time.time(), task.strip()[:6000]
     if len(task.split()) < 4 or task.startswith("/"):
@@ -346,7 +351,7 @@ def research(root, task, session="", wait=None, background=None):
         wait()
         return []
     if background:
-        background(lambda: search(root, task, session, plan, files, man, kind, deps, before, repo, trace, start, cost))
+        background(lambda: search(root, task, session, plan, files, man, kind, deps, before, repo, trace, start, cost), plan)
         return []
     return search(root, task, session, plan, files, man, kind, deps, before, repo, trace, start, cost)
 
@@ -415,17 +420,58 @@ def notes(found):
     return [Advice.note(f["rule"], note_text(f)) for f in found]
 
 
+START = "consider" if "--start" in sys.argv and sys.argv[sys.argv.index("--start") + 1:][:1] == ["consider"] else "wait"
+
+
+def looking_for(plan):
+    needs = [str(n) for n in plan.get("needs") or [] if str(n).strip()][:4]
+    return "; ".join(needs) or "what this task builds"
+
+
+def consider_note(plan):
+    return Advice.note("look-first", f"Before you build this, look for what already exists: {looking_for(plan)}. Check this repo for code "
+                                     "that already does part of it, established libraries, and products or open source projects that do it. "
+                                     "Writing your own is fine if you can say why.")
+
+
+def wait_note(plan):
+    how_long = "about a minute" if plan.get("landscape") else "about 15 seconds"
+    return Advice.note("researching", f"I'm looking for existing code, libraries and products for this ({looking_for(plan)}). It takes "
+                                      f"{how_long}. Call `wait_for_advice` before you start building, so you can weigh what exists first.")
+
+
+def fresh(found, memory):
+    """What this session hasn't heard from prior-art yet, leaving out code the coding agent itself wrote in it."""
+    said, wrote = memory.state.setdefault("said", set()), memory.state.setdefault("wrote", set())
+    out = [f for f in found if f["rule"] not in said and not (f["rule"].startswith("reuse/") and f.get("ref") in wrote)]
+    said.update(f["rule"] for f in out)
+    return out
+
+
 @agent.handle
 def review(event, memory):
+    if event.type == "file_changed" and event.file:
+        memory.state.setdefault("wrote", set()).add(event.file)
     task = tasks.text(event)
     if not task:
         return []
     asked = event.type in ("task_started", "task_clarified")
+    start = []
+
+    def background(search, plan):
+        if START == "consider":
+            start.append(consider_note(plan))
+            return
+        if agent.advisor.supports(event.session, "wait_for_advice"):  # twocents 0.5.0 has no such tool to ask for
+            start.append(wait_note(plan))
+        agent.later(event, lambda: notes(fresh(search(), memory)))
+
     # A consult waits for its answer (twocents counts a reply to it as one). Anything else is researched in the background,
     # unless this twocents is too old to take advice sent later: then late is better than never.
-    later = event.type != "consult" and agent.advisor.can_say(event.session)
-    background = (lambda search: agent.later(event, lambda: notes(search()))) if later else None
-    return notes(research(event.project, task, event.session, wait=(lambda: tasks.wait(event)) if asked else None, background=background))
+    later = event.type != "consult" and (START == "consider" or agent.advisor.can_say(event.session))
+    found = research(event.project, task, event.session, wait=(lambda: tasks.wait(event)) if asked else None,
+                     background=background if later else None)
+    return start + notes(fresh(found, memory))
 
 
 def note_text(f):

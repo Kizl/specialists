@@ -21,9 +21,18 @@ Python 3.9+ and a signed-in `claude` command. There is nothing else to install.
    must open, and a GitHub project's stars, last push and archived state come from GitHub. Projects with under 100 stars are
    marked unproven, and at most one is passed on. Anything the agent started using in the meantime is dropped.
 
-Triage runs while twocents holds the start of the task (3 seconds by default). Search and check run in the background: twocents is told
-prior-art is working, and its notes reach the coding agent with its next step. If the coding agent has already finished its turn,
-they arrive with your next message; it isn't woken for them. A question the agent asks with `consult` is answered in full before it goes on.
+Triage runs while twocents holds the start of the task (3 seconds by default). When it finds a task worth researching, prior-art
+tells the coding agent straight away, in one of two ways (`--start` in its `args`):
+
+- **`wait`** (default): "I'm looking for existing code, libraries and products for this. Call `wait_for_advice` before you start
+  building." Search and check run in the background, and what they find comes back when the agent waits. If it doesn't wait, the notes
+  reach it with a later step, or with your next message once it has finished; it isn't woken for them.
+- **`consider`**: "Before you build this, look for what already exists", naming what to look for. Nothing is researched: it's instant,
+  and costs only the triage call.
+
+Within a session it doesn't suggest the same thing twice, or point the agent to code the agent wrote itself. A question the agent
+asks with `consult` is answered in full before it goes on. With twocents 0.5.0, which has no `wait_for_advice`, it researches in the
+background without asking the agent to wait.
 
 Outside a git repo it never looks at files, so a session started in your home folder isn't searched.
 

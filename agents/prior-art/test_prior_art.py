@@ -59,8 +59,10 @@ class Background(unittest.TestCase):
     def setUp(self):
         self.sent = []
         pa.agent.advisor._send = lambda session, method, params: self.sent.append((method.rsplit("/", 1)[1], params)) or True
-        pa.agent.advisor._host = {"experimental": {"twocents": {"advice": {}, "status": {}, "outcomes": {}}}}
+        pa.agent.advisor._host = {"experimental": {"twocents": {"advice": {}, "status": {}, "outcomes": {}, "wait_for_advice": {}}}}
         pa.tasks = pa.Tasks()
+        pa.agent._sessions.clear()
+        pa.START = "wait"
 
     def review(self, type, replies, **kw):
         from twocents_advisor import Event
@@ -73,7 +75,9 @@ class Background(unittest.TestCase):
 
     def test_research_is_sent_later(self):
         out, calls = self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
-        self.assertEqual((out, calls), ([], 2), "the review returns at once; the search ran in the background")
+        self.assertEqual(([a.rule for a in out], calls), (["researching"], 2), "the review returns at once; the search ran in the background")
+        self.assertIn("wait_for_advice", out[0].text)
+        self.assertIn("about 15 seconds", out[0].text, "no web search planned")
         self.assertEqual([m for m, _ in self.sent], ["status", "advice", "status"])
         self.assertEqual(self.sent[1][1]["advice"][0]["rule"], "reuse/persist")
         self.assertEqual([p["working"] for m, p in self.sent if m == "status"], [True, False])
@@ -86,6 +90,30 @@ class Background(unittest.TestCase):
         out, _ = self.review("task_started", [{"research": True, "unclear": True}], prompt="build a waiting room for the site")
         self.assertEqual((out, self.sent), ([], []))
         self.assertIn("s", pa.tasks._waiting, "registered before the next event can arrive")
+
+    def test_twocents_0_5_has_no_wait_tool_to_ask_for(self):
+        pa.agent.advisor._host = {"experimental": {"twocents": {"advice": {}, "status": {}, "outcomes": {}}}}
+        out, _ = self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
+        self.assertEqual(out, [])
+        self.assertEqual([m for m, _ in self.sent], ["status", "advice", "status"], "still researched in the background")
+
+    def test_consider_only_tells_the_agent_to_look(self):
+        pa.START = "consider"
+        out, calls = self.review("task_started", [{"research": True, "needs": ["retry with backoff"]}], prompt="call the shipping API with retries")
+        self.assertEqual(([a.rule for a in out], calls, self.sent), (["look-first"], 1, []), "no search, nothing sent later")
+        self.assertIn("retry with backoff", out[0].text)
+
+    def test_it_doesnt_repeat_itself_or_point_to_the_agents_own_code(self):
+        self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
+        self.sent.clear()
+        self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="now call the tax API with retries too")
+        self.assertEqual([m for m, _ in self.sent], ["status", "status"], "persist was already suggested: nothing new to say")
+
+        pa.agent._sessions.clear()
+        self.sent.clear()
+        self.review("file_changed", [], file="src/lib/net.ts", diff="+x", added=[])
+        self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
+        self.assertEqual([m for m, _ in self.sent], ["status", "status"], "net.ts was written in this session")
 
     def test_an_older_twocents_gets_the_research_in_the_reply(self):
         pa.agent.advisor._host = {}  # it didn't say it takes advice sent later
