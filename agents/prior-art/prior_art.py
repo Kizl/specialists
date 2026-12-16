@@ -14,7 +14,8 @@
 
 Triage runs while twocents waits, so a task that needs no research costs one quick call. Steps 2 and 3 take up to two
 minutes, so they run in the background: the coding agent starts at once, and what is found reaches it with its next step.
-A question the agent asks (consult) is answered in full before it goes on.
+A question the agent asks (consult) is answered in full before it goes on, and so is everything under a twocents older than
+0.5.0, which can't take advice sent later.
 """
 import ipaddress
 import json
@@ -420,8 +421,10 @@ def review(event, memory):
     if not task:
         return []
     asked = event.type in ("task_started", "task_clarified")
-    # A consult waits for its answer (twocents counts a reply to it as one). Anything else is researched in the background.
-    background = None if event.type == "consult" else (lambda search: agent.later(event, lambda: notes(search())))
+    # A consult waits for its answer (twocents counts a reply to it as one). Anything else is researched in the background,
+    # unless this twocents is too old to take advice sent later: then late is better than never.
+    later = event.type != "consult" and agent.advisor.can_say(event.session)
+    background = (lambda search: agent.later(event, lambda: notes(search()))) if later else None
     return notes(research(event.project, task, event.session, wait=(lambda: tasks.wait(event)) if asked else None, background=background))
 
 

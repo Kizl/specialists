@@ -59,6 +59,7 @@ class Background(unittest.TestCase):
     def setUp(self):
         self.sent = []
         pa.agent.advisor._send = lambda session, method, params: self.sent.append((method.rsplit("/", 1)[1], params)) or True
+        pa.agent.advisor._host = {"experimental": {"twocents": {"advice": {}, "status": {}, "outcomes": {}}}}
         pa.tasks = pa.Tasks()
 
     def review(self, type, replies, **kw):
@@ -85,6 +86,11 @@ class Background(unittest.TestCase):
         out, _ = self.review("task_started", [{"research": True, "unclear": True}], prompt="build a waiting room for the site")
         self.assertEqual((out, self.sent), ([], []))
         self.assertIn("s", pa.tasks._waiting, "registered before the next event can arrive")
+
+    def test_an_older_twocents_gets_the_research_in_the_reply(self):
+        pa.agent.advisor._host = {}  # it didn't say it takes advice sent later
+        out, calls = self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
+        self.assertEqual(([a.rule for a in out], calls, self.sent), (["reuse/persist"], 2, []))
 
     def test_a_consult_is_answered_in_the_reply(self):
         out, _ = self.review("consult", [{"research": True, "needs": ["retry"]}, [GOOD]], question="is there a retry helper for API calls?")
