@@ -53,6 +53,45 @@ class Checks(unittest.TestCase):
             self.assertIsNone(pa.check_library("x", "npm"))
 
 
+class Background(unittest.TestCase):
+    """Triage runs while twocents waits; the search runs after the review has returned, and speaks when done."""
+
+    def setUp(self):
+        self.sent = []
+        pa.agent.advisor._send = lambda session, method, params: self.sent.append((method.rsplit("/", 1)[1], params)) or True
+        pa.tasks = pa.Tasks()
+
+    def review(self, type, replies, **kw):
+        from twocents_advisor import Event
+        replies = [(json.dumps(r), 0.001) for r in replies]
+        with mock.patch.object(pa, "ask", side_effect=replies) as ask:
+            out = pa.review(Event(type=type, project=SHOP, session="s", **kw), pa.agent.memory("s"))
+            for t in [t for t in __import__("threading").enumerate() if t.daemon and t.is_alive() and t.name.startswith("Thread")]:
+                t.join(5)
+            return out, ask.call_count
+
+    def test_research_is_sent_later(self):
+        out, calls = self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
+        self.assertEqual((out, calls), ([], 2), "the review returns at once; the search ran in the background")
+        self.assertEqual([m for m, _ in self.sent], ["status", "advice", "status"])
+        self.assertEqual(self.sent[1][1]["advice"][0]["rule"], "reuse/persist")
+        self.assertEqual([p["working"] for m, p in self.sent if m == "status"], [True, False])
+
+    def test_nothing_to_research_says_nothing_and_isnt_working(self):
+        out, calls = self.review("task_started", [{"research": False}], prompt="rename the order total field")
+        self.assertEqual((out, calls, self.sent), ([], 1, []))
+
+    def test_an_unclear_task_waits_for_the_answer_before_returning(self):
+        out, _ = self.review("task_started", [{"research": True, "unclear": True}], prompt="build a waiting room for the site")
+        self.assertEqual((out, self.sent), ([], []))
+        self.assertIn("s", pa.tasks._waiting, "registered before the next event can arrive")
+
+    def test_a_consult_is_answered_in_the_reply(self):
+        out, _ = self.review("consult", [{"research": True, "needs": ["retry"]}, [GOOD]], question="is there a retry helper for API calls?")
+        self.assertEqual([a.rule for a in out], ["reuse/persist"])
+        self.assertEqual(self.sent, [])
+
+
 class Workflow(unittest.TestCase):
     def run_with(self, *replies, task="call the shipping API with retries"):
         replies = [(json.dumps(r) if not isinstance(r, str) else r, 0.001) for r in replies]

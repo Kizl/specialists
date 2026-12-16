@@ -11,6 +11,10 @@
 3. Check: code, not the model, confirms each claim. A quoted line must be in the file it names; a library must
    be in its package registry; a link must open, and a GitHub project's state comes from GitHub.
    Anything that can't be confirmed is dropped.
+
+Triage runs while twocents waits, so a task that needs no research costs one quick call. Steps 2 and 3 take up to two
+minutes, so they run in the background: the coding agent starts at once, and what is found reaches it with its next step.
+A question the agent asks (consult) is answered in full before it goes on.
 """
 import ipaddress
 import json
@@ -29,8 +33,8 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kit import UNCLEAR, Tasks, ask, in_git, list_files, log, parse  # noqa: E402
-from twocents_advisor import Advice, Advisor  # noqa: E402
+from kit import UNCLEAR, Agent, Tasks, ask, in_git, list_files, log, parse  # noqa: E402
+from twocents_advisor import Advice  # noqa: E402
 
 MODEL = os.environ.get("PRIOR_ART_MODEL", "claude-haiku-5-5")
 WEB_TIMEOUT = 110  # seconds; twocents gives up after 150
@@ -313,9 +317,12 @@ def landscape_once(session, question):
 
 # --- the workflow ------------------------------------------------------------
 
-def research(root, task, session="", wait=None):
+def research(root, task, session="", wait=None, background=None):
     """Findings for a task, as a list of dicts with rule, ref, message, fix and confidence. If the task could mean quite
-    different things, calls wait() and finds nothing: what exists for the wrong meaning is noise."""
+    different things, calls wait() and finds nothing: what exists for the wrong meaning is noise.
+
+    With background, triage happens now and the search is handed to background(search), where search() returns the
+    findings; research then returns []."""
     start, task = time.time(), task.strip()[:6000]
     if len(task.split()) < 4 or task.startswith("/"):
         return []
@@ -337,6 +344,14 @@ def research(root, task, session="", wait=None):
         log(**trace, waiting="to learn what is meant", found=[])
         wait()
         return []
+    if background:
+        background(lambda: search(root, task, session, plan, files, man, kind, deps, before, repo, trace, start, cost))
+        return []
+    return search(root, task, session, plan, files, man, kind, deps, before, repo, trace, start, cost)
+
+
+def search(root, task, session, plan, files, man, kind, deps, before, repo, trace, start, cost):
+    """Steps 2 and 3, once triage has decided the task is worth researching."""
     lib = plan.get("library") if isinstance(plan.get("library"), dict) else {}
     name = str(lib.get("name") or "")
     question = " ".join(str(plan.get("landscape") or "").split())[:400]
@@ -388,21 +403,26 @@ def research(root, task, session="", wait=None):
     return out
 
 
-advisor = Advisor("prior-art", events=["task_started", "task_clarified", "file_changed", "context_shared", "consult"], version="0.2.0",
-                  description="Finds code and libraries that already do what the agent is about to build.")
+agent = Agent("prior-art", events=["task_started", "task_clarified", "file_changed", "context_shared", "consult"], outcomes=False, version="0.3.0",
+              description="Finds code and libraries that already do what the agent is about to build.")
 
 
 tasks = Tasks()
 
 
-@advisor.review
-def review(event):
+def notes(found):
+    return [Advice.note(f["rule"], note_text(f)) for f in found]
+
+
+@agent.handle
+def review(event, memory):
     task = tasks.text(event)
     if not task:
         return []
     asked = event.type in ("task_started", "task_clarified")
-    found = research(event.project, task, event.session, wait=(lambda: tasks.wait(event)) if asked else None)
-    return [Advice.note(f["rule"], note_text(f)) for f in found]  # twocents counts a reply to consult as an answer
+    # A consult waits for its answer (twocents counts a reply to it as one). Anything else is researched in the background.
+    background = None if event.type == "consult" else (lambda search: agent.later(event, lambda: notes(search())))
+    return notes(research(event.project, task, event.session, wait=(lambda: tasks.wait(event)) if asked else None, background=background))
 
 
 def note_text(f):
@@ -412,4 +432,4 @@ def note_text(f):
 
 
 if __name__ == "__main__":
-    advisor.run()
+    agent.run()

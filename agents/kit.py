@@ -155,8 +155,9 @@ class Agent:
 
     MAX_SESSIONS = 200
 
-    def __init__(self, name, events, **kw):
-        self.advisor = Advisor(name, events=[*events, "finding_outcome"], **kw)
+    def __init__(self, name, events, outcomes=True, **kw):
+        """outcomes: hear what came of each issue it raised. Notes have no outcome, so an agent that only sends notes can leave it off."""
+        self.advisor = Advisor(name, events=[*events, "finding_outcome"] if outcomes else list(events), **kw)
         self._sessions, self._lock = OrderedDict(), threading.Lock()
         self._handle, self._on_outcome = None, None
         self.advisor.review(self._review)

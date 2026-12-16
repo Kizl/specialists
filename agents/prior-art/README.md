@@ -21,6 +21,10 @@ Python 3.9+ and a signed-in `claude` command. There is nothing else to install.
    must open, and a GitHub project's stars, last push and archived state come from GitHub. Projects with under 100 stars are
    marked unproven, and at most one is passed on. Anything the agent started using in the meantime is dropped.
 
+Triage runs while twocents holds the start of the task (3 seconds by default). Search and check run in the background: twocents is told
+prior-art is working, and its notes reach the coding agent with its next step. If the coding agent has already finished its turn,
+they arrive with your next message; it isn't woken for them. A question the agent asks with `consult` is answered in full before it goes on.
+
 Outside a git repo it never looks at files, so a session started in your home folder isn't searched.
 
 It also answers when the coding agent uses `consult` or `share_context`. All of it is advice; it never blocks.
@@ -53,8 +57,8 @@ Measured on 2026-12-13:
 
 - It takes about 15 seconds and $0.001 per task, or 3 seconds when there is nothing to say. The coding agent keeps
   working meanwhile, so advice lands on one of its next steps, sometimes after it has begun writing.
-- Web research takes 35 to 60 seconds and about $0.20 to $0.30. Claude has often finished a short design by then, and is
-  woken with the results.
+- Web research takes 35 to 60 seconds and about $0.20 to $0.30. Claude has often finished a short design by then. The results
+  then come with your next message, before it builds anything.
 - Asked only to "kick off development of a waiting room service", with no mention of prior art, Sonnet 5.5 weighed buying or
   adopting in 3 of 3 runs with it and 0 of 3 without.
 - On the repo test cases, three runs each, it made 30 of 30 expected finds and stayed silent on 24 of 24 routine tasks.
