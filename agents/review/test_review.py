@@ -1,5 +1,6 @@
 """Checks that don't call a model: python3 -m unittest test_review"""
 import json
+import time
 import subprocess
 import sys
 import tempfile
@@ -175,3 +176,104 @@ class Review(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Burst(unittest.TestCase):
+    """Edits that follow each other are reviewed once, on everything they changed."""
+
+    def test_before_undoes_a_diff(self):
+        old = "a\nb\nc\nd\ne\nf\ng\nh\n"
+        for new in ("a\nB\nc\nd\ne\nf\ng\nh\nI\n", "x\na\nc\nd\ne\nf\ng\nh\n", "", "a\nb\nc\nd\ne\nf\ng\nh\n" + "new\n" * 3, "a\n"):
+            diff, _ = rv.change("f.ts", old, new)
+            self.assertEqual(rv.before(diff, new), old, new)
+        self.assertEqual(rv.before(rv.change("f.ts", "", "one\ntwo\n")[0], "one\ntwo\n"), "")
+        self.assertIsNone(rv.before(rv.change("f.ts", old, "a\nB\n")[0], "something else\n"))
+
+    def edit(self, root, file, old, new, session="s"):
+        Path(root, file).write_text(new)
+        diff, added = rv.change(file, old, new)
+        from twocents_advisor import Event
+        return Event(type="file_changed", project=root, session=session, file=file, diff=diff, added=added)
+
+    def test_a_burst_is_reviewed_once_and_whole(self):
+        r = Repo({"m.ts": "const a = 1\n"})
+        b, out = rv.Bursts(settle=0.3), []
+        first = self.edit(r.root, "m.ts", "const a = 1\n", "const a = 1\nconst b = 2\n")
+        import threading
+        t = threading.Thread(target=lambda: out.append(b.wait(first)))
+        t.start()
+        time.sleep(0.1)
+        second = self.edit(r.root, "m.ts", "const a = 1\nconst b = 2\n", "const a = 1\nconst b = 2\nconst c = 3\n")
+        last = b.wait(second)
+        t.join()
+        self.assertEqual(out, [None])  # the first edit leaves the review to the last
+        diff, added = last
+        self.assertEqual([a.text for a in added], ["const b = 2", "const c = 3"])
+        self.assertEqual([a.line for a in added], [2, 3])
+
+    def test_one_edit_is_reviewed_as_sent(self):
+        r = Repo({"m.ts": "x\n"})
+        ev = self.edit(r.root, "m.ts", "x\n", "x\ny\n")
+        self.assertEqual(rv.Bursts(settle=0).wait(ev), (ev.diff, ev.added))
+
+    def test_a_diff_that_no_longer_fits_is_reviewed_at_once(self):
+        r = Repo({"m.ts": "x\n"})
+        ev = self.edit(r.root, "m.ts", "x\n", "x\ny\n")
+        Path(r.root, "m.ts").write_text("changed again\n")
+        start = time.time()
+        self.assertEqual(rv.Bursts(settle=5).wait(ev), (ev.diff, ev.added))
+        self.assertLess(time.time() - start, 1)
+
+
+class Plan(unittest.TestCase):
+    def setUp(self):
+        self.r = Repo({"src/modules/orders/orders.ts": "export const x = 1\n"})
+
+    def plan(self, reply, plan, name="logic-io"):
+        with mock.patch.object(rv, "ask", return_value=(json.dumps(reply), 0.001)) as ask:
+            return rv.plan_review(name, self.r.root, plan), ask
+
+    def test_a_note_must_quote_the_plan(self):
+        plan = "I'll add a discount to orders: the orders module will call fetch('https://rates') to get today's rate."
+        good = {"rule": "no-io", "quote": "the orders module will call fetch('https://rates')", "message": "That is IO inside a module.",
+                "fix": "Pass a rates port in.", "confidence": 0.9}
+        out, ask = self.plan({"notes": [good, dict(good, quote="it will open a database connection")]}, plan)
+        self.assertEqual([f["rule"] for f in out], ["plan/no-io"])
+        self.assertIn("Your plan says \"the orders module will call fetch('https://rates')\"", out[0]["message"])
+        self.assertIn("Modules in this repo: src/modules/orders", ask.call_args[0][0])
+        self.assertEqual(rv.advice(out[0]).evidence, "")  # a note: nothing to fix in the code yet
+
+    def test_unsure_and_unknown_rules(self):
+        plan = "The orders module will read process.env.RATE directly to get the rate."
+        note = {"rule": "made-up", "quote": "read process.env.RATE directly", "message": "m", "confidence": 0.95}
+        out, _ = self.plan({"notes": [note]}, plan)
+        self.assertEqual(out[0]["rule"], "plan/no-io")  # an id people can turn off
+        out, _ = self.plan({"notes": [dict(note, confidence=0.5)]}, plan)
+        self.assertEqual(out, [])
+
+    def test_no_modules_no_plan_review_for_module_principles(self):
+        r = Repo({"app.ts": "x\n"})
+        with mock.patch.object(rv, "ask") as ask:
+            self.assertEqual(rv.plan_review("logic-io", r.root, "I will add a fetch call to the app to load the rates table"), [])
+            ask.assert_not_called()
+
+    def test_too_short_to_judge(self):
+        with mock.patch.object(rv, "ask") as ask:
+            self.assertEqual(rv.plan_review("unknown-errors", self.r.root, "doing it now"), [])
+            ask.assert_not_called()
+
+
+class FollowUp(unittest.TestCase):
+    def test_not_raised_twice_and_a_moved_problem_is_named(self):
+        r = Repo({"src/modules/orders/orders.ts": "const now = Date.now()\n"})
+        memory = kit.Memory("s")
+        f = dict(rule="inject-nondeterminism", evidence="const now = Date.now()", message="Reads the clock.", fix="")
+        file = "src/modules/orders/orders.ts"
+        self.assertEqual(len(rv.follow_up([f], file, r.root, memory)), 1)
+        self.assertEqual(rv.follow_up([f], file, r.root, memory), [])  # already raised
+        Path(r.root, file).write_text("const now = new Date().getTime()\n")
+        moved = dict(f, evidence="const now = new Date().getTime()")
+        out = rv.follow_up([moved], file, r.root, memory)
+        self.assertIn("raised earlier on `const now = Date.now()`", out[0]["message"])
+        other = dict(f, rule="no-io", evidence="await fetch(x)")
+        self.assertNotIn("raised earlier", rv.follow_up([other], file, r.root, memory)[0]["message"])

@@ -20,9 +20,19 @@ repo, and POLICY says what that means for each principle. `--scope touched` also
 
 Each remembers its session (kit.Agent). When the coding agent declines its advice, the reason goes into later reviews, so it
 doesn't raise the same thing where that reason applies too; the same rule on the same line is never raised again.
+
+Each also works as an agent beside the coding agent, not only on single edits:
+- A plan: when the coding agent shares what it is about to do (share_context), one small model call checks the plan against
+  the principle, before any code is written. Code checks that what it quotes is in the plan.
+- A burst of edits: twocents sends each edit's diff on its own. When more edits to the same file follow within SETTLE seconds,
+  only the last review runs, on everything the burst changed. A single edit is reviewed as it is.
+- Follow-up: a problem it already raised is not raised again in the session. If a fix only moved a problem it raised (the
+  old line is gone and the same rule now fires in the same file), it says so.
 """
 import argparse
+import difflib
 import os
+import threading
 import posixpath
 import re
 import sys
@@ -32,8 +42,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kit import MODEL, Agent, ask, in_git, log, parse  # noqa: E402
 from layout import CODE, SKIP, Resolver, imports, module_of, module_parents  # noqa: E402
-from origin import says, trace, unchanged  # noqa: E402
-from twocents_advisor import Advice  # noqa: E402
+from origin import remember, says, trace, unchanged  # noqa: E402
+from twocents_advisor import Advice, AddedLine  # noqa: E402
 
 RULES = Path(__file__).resolve().parents[2] / "rules"
 MODEL = os.environ.get("REVIEW_MODEL", MODEL)
@@ -299,11 +309,171 @@ def review_change(name, root, file, diff, added, session="", scope="new", memory
     return judge(root, name, file, diff, added, lines, moves, scope, memory)
 
 
+# --- a plan, before the code ------------------------------------------------------
+
+PLAN = """A coding agent shared what it is about to do, before writing the code. Check the plan against this principle, and only this principle:
+
+<principle name="%(name)s">
+%(body)s
+</principle>
+
+%(where)s<plan>
+%(plan)s
+</plan>
+
+%(history)sReport only what the plan clearly says it will do and that would break the principle as written. A plan that leaves it open, or that
+could be carried out either way, is fine: say nothing. Most plans break nothing.
+
+Reply with ONLY this JSON, no prose:
+{"notes": [{"rule": "<%(ids)s>", "quote": "<the words of the plan that say it, copied exactly>", "message": "<what would break the principle, one sentence>",
+   "fix": "<how to do it instead, one sentence>", "confidence": 0.0-1.0}]}"""
+
+def plan_review(name, root, plan, memory=None):
+    """Notes on a plan the coding agent shared, before it writes the code. Each must quote the plan."""
+    plan = str(plan or "").strip()[:8000]
+    if len(plan.split()) < 6 or not in_git(root):
+        return []
+    parents = module_parents(root) if name != "unknown-errors" else {}
+    if name != "unknown-errors" and not parents and "modules/" not in plan:
+        return []  # these principles apply inside modules, and there are none here, nor planned
+    modules = sorted(f"{p}/{d.name}" for p in parents if Path(root, p).is_dir() for d in Path(root, p).iterdir() if d.is_dir())
+    where = ("Modules in this repo: " + ", ".join(modules[:30]) + "\n\n") if modules else ""
+    ids = rule_ids(name) or [name]
+    start = time.time()
+    text, cost = ask(PLAN % dict(name=name, body=principle(name), ids=" | ".join(ids), where=where, plan=plan,
+                                 history=memory.history() if memory else ""), model=MODEL, system=SYSTEM)
+    out, dropped, flat = [], [], clean(plan).lower()
+    for n in (parse(text, "{", "}").get("notes") or [])[:3]:
+        if not isinstance(n, dict):
+            continue
+        quote = clean(n.get("quote"))
+        try:
+            sure = float(n.get("confidence", 0.8))
+        except (TypeError, ValueError):
+            sure = 0.0
+        if len(quote) < 8 or quote.lower() not in flat:
+            dropped.append(f"not in the plan: {quote[:80]}")
+        elif sure < SURE:
+            dropped.append(f"not sure enough ({sure}): {quote[:80]}")
+        else:
+            rule = n["rule"] if n.get("rule") in ids else ids[0]
+            out.append(dict(kind="plan", rule=f"plan/{rule}", message=f"Your plan says \"{quote}\". {n.get('message') or ''}", fix=str(n.get("fix") or "")))
+    log(review=name, plan=plan[:80], found=[f["rule"] for f in out], dropped=dropped, cost=round(cost, 5), seconds=round(time.time() - start, 1))
+    return out
+
+
+# --- a burst of edits ---------------------------------------------------------------
+
+SETTLE = float(os.environ.get("REVIEW_SETTLE", "4"))
+
+
+def before(diff, now):
+    """The file's text before an edit, from its unified diff and the text after it. None if the diff doesn't fit the text."""
+    lines, out, at = now.splitlines(), [], 0
+    hunks = re.split(r"^(@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@.*)$", diff, flags=re.M)
+    if len(hunks) < 4:
+        return None
+    for i in range(1, len(hunks), 4):
+        start, body = int(hunks[i + 1]), hunks[i + 3].removeprefix("\n")
+        start = start - 1 if hunks[i + 2] != "0" else start  # an empty new side (",0") counts from the line before
+        if start < at or start > len(lines):
+            return None
+        out += lines[at:start]
+        at = start
+        for l in body.splitlines():
+            if l.startswith("\\"):
+                continue
+            tag, text = (l[:1], l[1:]) if l else (" ", "")
+            if tag in " +":
+                if at >= len(lines) or lines[at] != text:
+                    return None
+                at += 1
+            if tag in " -":
+                out.append(text)
+    out += lines[at:]
+    return "\n".join(out) + ("\n" if out and (now.endswith("\n") or not now) else "")
+
+
+def change(file, old, new):
+    """A unified diff and its added lines, as twocents would send them."""
+    d = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), f"a/{file}", f"b/{file}", n=3))
+    added, n = [], 0
+    for l in d.splitlines():
+        if l.startswith("@@"):
+            n = int(l.split("+")[1].split(",")[0].split()[0]) - 1
+        elif l.startswith("+") and not l.startswith("+++"):
+            n += 1
+            added.append(AddedLine(n, l[1:]))
+        elif not l.startswith("-"):
+            n += 1
+    return d, added
+
+
+class Bursts:
+    """Edits to one file that follow each other closely are reviewed once, together, when they stop."""
+
+    def __init__(self, settle=SETTLE):
+        self.settle, self.lock, self.open = settle, threading.Lock(), {}  # (session, file) -> [text before the burst, latest seq, count]
+
+    def wait(self, event):
+        """The (diff, added) to review for this edit, or None if a later edit to the file will review it."""
+        key, path = (event.session, event.file), Path(event.project, event.file)
+        with self.lock:
+            burst = self.open.get(key)
+            if burst is None:
+                now = path.read_text(errors="replace") if path.is_file() else ""
+                base = before(event.diff, now)
+                if base is None:  # the file changed again already, or the diff is cut short: review this edit as sent
+                    return event.diff, event.added
+                burst = self.open[key] = [base, 0, 0]
+            burst[1] += 1
+            burst[2] += 1
+            mine = burst[1]
+        time.sleep(self.settle)
+        with self.lock:
+            if burst[1] != mine:
+                return None
+            del self.open[key]
+            base, count = burst[0], burst[2]
+        if count == 1:
+            return event.diff, event.added  # one edit: review it as sent
+        now = path.read_text(errors="replace") if path.is_file() else ""
+        d, added = change(event.file, base, now)
+        log(review="burst", file=event.file, edits=count, added=len(added))
+        return (d, added) if added else None
+
+
+# --- following up ---------------------------------------------------------------------
+
+def follow_up(found, file, root, memory):
+    """Leave out what this session already heard, and say so when a fix only moved a problem."""
+    if not memory:
+        return found
+    raised = memory.state.setdefault("raised", {})  # (rule, line) -> file
+    text = Path(root, file).read_text(errors="replace") if Path(root, file).is_file() else ""
+    have = {clean(l) for l in text.splitlines()}
+    out = []
+    for f in found:
+        key = (f["rule"], clean(f.get("evidence")))
+        if key in raised and raised[key] == file:
+            log(review="follow-up", file=file, already_raised=key[1][:80])
+            continue
+        gone = [line for (rule, line), at in raised.items() if rule == f["rule"] and at == file and line not in have]
+        if gone and f.get("kind") != "context":
+            f = dict(f, message=f"This is the problem raised earlier on `{gone[-1]}`: that line is gone, but the change that replaced it "
+                                f"does the same thing. {f['message']}")
+        raised[key] = file
+        out.append(f)
+    return out
+
+
 def advice(f):
     """A finding as twocents takes it. A problem moved code already had is a note: quoting its line would make it
     an issue the agent is expected to fix, and moved code should stay as it was."""
     if f.get("kind") == "context":
         return Advice.note(f["rule"], f["message"])
+    if f.get("kind") == "plan":
+        return Advice.note(f["rule"], f["message"] + (f"\nInstead: {f['fix']}" if f.get("fix") else ""))
     return Advice.issue(f["rule"], evidence=f["evidence"], text=f["message"] + (f"\nfix: {f['fix']}" if f.get("fix") else ""),
                         enforcement=f.get("enforcement", ""))
 
@@ -315,12 +485,23 @@ def main():
     ap.add_argument("--scope", choices=["new", "touched"], default="new", help="new: problems this change made. touched: also mention, once, those in code it only moved")
     a = ap.parse_args()
     name = a.name
-    # It replies within the review, so a late finding can still wake the coding agent; memory is what it gains from Agent.
-    agent = Agent(name, events=["file_changed"], version="0.2.0", description=f"Reviews edits against one principle: {name}.")
+    # It replies within the review, so a late finding can still wake the coding agent, and twocents counts it as working while a burst settles.
+    agent = Agent(name, events=["file_changed", "context_shared"], version="0.3.0", description=f"Reviews plans and edits against one principle: {name}.")
+    bursts = Bursts()
 
     @agent.handle
     def review(event, memory):
-        return [advice(f) for f in review_change(name, event.project, event.file, event.diff, event.added, event.session, a.scope, memory)]
+        if event.type == "context_shared":
+            return [advice(f) for f in follow_up(plan_review(name, event.project, event.context, memory), "", event.project, memory)]
+        if event.type != "file_changed" or not event.file:
+            return []
+        remember(event.session, event.file, event.diff)  # what this edit cut, at once: another file may be pasting it now
+        burst = bursts.wait(event)
+        if not burst:
+            return []
+        diff, added = burst
+        found = review_change(name, event.project, event.file, diff, added, event.session, a.scope, memory)
+        return [advice(f) for f in follow_up(found, event.file, event.project, memory)]
 
     agent.run()
 

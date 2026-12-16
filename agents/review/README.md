@@ -28,6 +28,18 @@ the same rule on the same line is never raised again, and the reason goes into l
 They see Claude's reason only if you share `"context"` with them, as the config `install.sh` prints does for `logic-io` and `unknown-errors`. Otherwise
 they know only that it was declined, and skip only the exact same finding. `module-boundaries` calls no model, so it has no use for the reason.
 
+**They check plans, before the code.** When Claude says what it is about to do with `share_context`, each agent checks the plan
+against its principle with one small model call, and sends a note if the plan as written would break it, quoting the words that say
+so. Code drops a note whose quote isn't in the plan. The plan reaches them only if you share `"context"` with them. Claude shares a plan
+when it chooses to, which is not every time.
+
+**They wait for a burst of edits to settle.** When Claude edits the same file again within 4 seconds (`REVIEW_SETTLE`), only the last
+review runs, on everything the burst changed, so a half-finished edit isn't judged. A single edit is reviewed as it was sent. twocents
+counts the agent as working while it waits.
+
+**They follow up.** A problem already raised in the session isn't raised again. If a fix only replaced the line with one that does the same
+thing, the new finding says so.
+
 ## What counts as its business
 
 The agents judge what an edit did to the code, not the code it was done to. `origin.py` works out which added lines were already in the
@@ -50,7 +62,7 @@ They skip tests, files that aren't TypeScript, JavaScript, Python or Go, and any
 ## Turn them on
 
 `../../install.sh --agents` removes the matching rules and prints the config. Don't run an agent and its rule together: the coding
-agent would hear everything twice. They see edits and files in the repo, not your prompts. In that config, `logic-io` and `unknown-errors` also get the coding agent's reason when it declines their advice.
+agent would hear everything twice. They see edits and files in the repo, not your prompts. In that config, `logic-io` and `unknown-errors` also get what the coding agent shares with `share_context` (its plans) and its reason when it declines their advice. Add `"share": ["context"]` to `module-boundaries` for it to check plans too.
 
 `REVIEW_MODEL` changes the model (default `claude-haiku-5-5`).
 

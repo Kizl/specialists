@@ -23,7 +23,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kit import Memory  # noqa: E402
-from review import clean, review_change  # noqa: E402
+from review import clean, plan_review, review_change  # noqa: E402
 from twocents_advisor import AddedLine, Outcome  # noqa: E402
 
 HERE = Path(__file__).parent
@@ -69,7 +69,10 @@ def main():
     ap.add_argument("--principle")
     ap.add_argument("--also")
     ap.add_argument("--parallel", type=int, default=8)
+    ap.add_argument("--plans", action="store_true", help="replay the plans in evals/plans.jsonl instead: what a coding agent says it will do")
     a = ap.parse_args()
+    if a.plans:
+        return plans(a)
     cases = [json.loads(l) for f in [HERE / "evals/cases.jsonl"] + ([a.also] if a.also else []) for l in open(f) if l.strip()]
     for c in cases:
         c.setdefault("principle", c.get("rule"))
@@ -132,6 +135,47 @@ def main():
               f"   avg {t['secs'] / t['runs']:.1f}s   ${cost[p] / t['runs']:.4f} per review")
     shutil.rmtree(tmp)
     sys.exit(any(t["got"] < t["want"] or t["noisy"] or t["errors"] or t["mention"] for t in tally.values()))
+
+
+def plans(a):
+    """Each plan must get a note for `flag` (a rule id, or * for any), and nothing else; a plan without `flag` must get nothing."""
+    cases = [json.loads(l) for l in open(HERE / "evals/plans.jsonl") if l.strip()]
+    cases = [c for c in cases if (not a.only or c["id"] in a.only.split(",")) and a.principle in (None, c["principle"])]
+    tmp = tempfile.mkdtemp()
+
+    def one(c):
+        d = Path(tempfile.mkdtemp(dir=tmp))
+        shutil.copytree(HERE / "evals/repos" / c["repo"], d, dirs_exist_ok=True)
+        subprocess.run(["git", "init", "-q", d], check=True)
+        try:
+            return c, plan_review(c["principle"], str(d), c["plan"]), None
+        except Exception as e:
+            return c, [], e
+
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), ThreadPoolExecutor(a.parallel) as ex:
+        results = list(ex.map(one, [c for c in cases for _ in range(a.n)]))
+    t = collections.Counter()
+    for c, found, e in results:
+        if e:
+            t["errors"] += 1
+            print(f"ERROR        {c['id']}: {e}")
+            continue
+        rules = [f["rule"].removeprefix("plan/") for f in found]
+        if c.get("flag"):
+            t["want"] += 1
+            hit = c["flag"] == "*" and rules or c["flag"] in rules
+            t["got"] += bool(hit)
+            if not hit:
+                print(f"MISSED       {c['id']}")
+        extra = [f for f in found if c.get("flag") not in ("*", f["rule"].removeprefix("plan/"))]
+        t["noisy"] += bool(extra)
+        for f in extra:
+            print(f"FALSE ALARM  {c['id']}: {f['message']}")
+    cost = sum(json.loads(l).get("cost", 0) for l in err.getvalue().splitlines() if l.startswith("{"))
+    print(f"\nplans  caught {t['got']}/{t['want']}   false alarms {t['noisy']}/{len(results)} plans   errors {t['errors']}   ${cost / max(len(results), 1):.4f} per plan")
+    shutil.rmtree(tmp)
+    sys.exit(bool(t["got"] < t["want"] or t["noisy"] or t["errors"]))
 
 
 if __name__ == "__main__":
