@@ -25,7 +25,7 @@ for f in "$here"/rules/*.md; do
 done
 
 echo
-echo "Agents are off until you add them to $home/config.json. prior-art and structure see your prompts. The others see edits, and logic-io and unknown-errors also see why the coding agent declined their advice."
+echo "Agents are off until you add them to $home/config.json. prior-art and structure see your prompts. The others see edits, and logic-io and unknown-errors also see what the coding agent shares (its plans) and why it declined their advice."
 [ "$1" = --agents ] || echo "The last three replace the rules: run $0 --agents before you add them."
 cat <<END
 

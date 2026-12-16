@@ -58,9 +58,10 @@ None of them read `.env` files, `*.pem` or `*.key`.
 
 ## Use with twocents
 
-You need macOS or Linux, Python 3.9 or later, git, Claude Code, signed in, and twocents 0.5.0 or later (newer for prior-art to ask the coding agent to wait)
-(`go install github.com/Kizl/twocents/cmd/twocents@v0.5.0`). Under an older twocents the agents still work, but
-`prior-art` answers only once its research is done, and the reviewers don't hear what came of their advice.
+You need macOS or Linux, Python 3.9 or later, git, Claude Code, signed in, and twocents 0.6.0 or later
+(`go install github.com/Kizl/twocents/cmd/twocents@v0.6.0`). Under an older twocents the agents still work, with less: under 0.5.0,
+`prior-art` can't ask the coding agent to wait and twocents doesn't ask for plans; before 0.5.0, `prior-art` answers only once its
+research is done, and the reviewers don't hear what came of their advice.
 
 With twocents installed, link the rules so they apply to every repo you connect:
 

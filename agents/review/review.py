@@ -24,8 +24,8 @@ doesn't raise the same thing where that reason applies too; the same rule on the
 Each also works as an agent beside the coding agent, not only on single edits:
 - A plan: when the coding agent shares what it is about to do (share_context), one small model call checks the plan against
   the principle, before any code is written. Code checks that what it quotes is in the plan.
-- A burst of edits: twocents sends each edit's diff on its own. When more edits to the same file follow within SETTLE seconds,
-  only the last review runs, on everything the burst changed. A single edit is reviewed as it is.
+- A burst of edits: twocents sends each edit's diff on its own. An edit to a file whose last review hasn't finished is reviewed
+  on everything changed since that burst began, and the older review is dropped. A single edit is reviewed as it is. Nothing waits.
 - Follow-up: a problem it already raised is not raised again in the session. If a fix only moved a problem it raised (the
   old line is gone and the same rule now fires in the same file), it says so.
 """
@@ -364,9 +364,6 @@ def plan_review(name, root, plan, memory=None):
 
 # --- a burst of edits ---------------------------------------------------------------
 
-SETTLE = float(os.environ.get("REVIEW_SETTLE", "4"))
-
-
 def before(diff, now):
     """The file's text before an edit, from its unified diff and the text after it. None if the diff doesn't fit the text."""
     lines, out, at = now.splitlines(), [], 0
@@ -410,13 +407,15 @@ def change(file, old, new):
 
 
 class Bursts:
-    """Edits to one file that follow each other closely are reviewed once, together, when they stop."""
+    """Edits to one file that follow each other closely are reviewed together. Each edit is reviewed at once, on everything changed since
+    the first edit whose review hasn't finished, and a review whose file was edited again before it finished is dropped: the newer review
+    covers its lines. Nothing waits, so no review holds up others."""
 
-    def __init__(self, settle=SETTLE):
-        self.settle, self.lock, self.open = settle, threading.Lock(), {}  # (session, file) -> [text before the burst, latest seq, count]
+    def __init__(self):
+        self.lock, self.open = threading.Lock(), {}  # (session, file) -> [text before the burst, latest seq]
 
-    def wait(self, event):
-        """The (diff, added) to review for this edit, or None if a later edit to the file will review it."""
+    def start(self, event):
+        """(diff, added, ticket) to review for this edit."""
         key, path = (event.session, event.file), Path(event.project, event.file)
         with self.lock:
             burst = self.open.get(key)
@@ -424,32 +423,73 @@ class Bursts:
                 now = path.read_text(errors="replace") if path.is_file() else ""
                 base = before(event.diff, now)
                 if base is None:  # the file changed again already, or the diff is cut short: review this edit as sent
-                    return event.diff, event.added
-                burst = self.open[key] = [base, 0, 0]
+                    return event.diff, event.added, None
+                burst = self.open[key] = [base, 0]
             burst[1] += 1
-            burst[2] += 1
-            mine = burst[1]
-        time.sleep(self.settle)
-        with self.lock:
-            if burst[1] != mine:
-                return None
-            del self.open[key]
-            base, count = burst[0], burst[2]
-        if count == 1:
-            return event.diff, event.added  # one edit: review it as sent
+            ticket, base, first = (key, burst[1]), burst[0], burst[1] == 1
+        if first:
+            return event.diff, event.added, ticket
         now = path.read_text(errors="replace") if path.is_file() else ""
         d, added = change(event.file, base, now)
-        log(review="burst", file=event.file, edits=count, added=len(added))
-        return (d, added) if added else None
+        log(review="burst", file=event.file, edits=ticket[1], added=len(added))
+        return d, added, ticket
+
+    def finish(self, ticket):
+        """Whether this review's findings stand: False if a newer edit to the file is being reviewed."""
+        if ticket is None:
+            return True
+        key, mine = ticket
+        with self.lock:
+            burst = self.open.get(key)
+            if burst is None or burst[1] != mine:
+                return False
+            del self.open[key]
+            return True
 
 
 # --- following up ---------------------------------------------------------------------
 
+DECLARES = [re.compile(p) for p in (
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)",
+    r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)",
+    r"^\s*(?:async\s+)?def\s+(\w+)",
+    r"^func\s+(?:\([^)]*\)\s*)?(\w+)",
+    r"^\s*(?:public\s+|private\s+|protected\s+|static\s+|async\s+)*(?!(?:if|for|while|switch|catch|return|function)\b)([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]+)?\{\s*$",
+)]
+
+
+def subject(root, file, evidence):
+    """The function a line is in, or "" if it can't be found: what a finding on that line is about."""
+    path = Path(root, file)
+    if not file or not path.is_file():
+        return ""
+    lines, line = path.read_text(errors="replace").splitlines(), clean(evidence)
+    at = next((i for i, l in enumerate(lines) if clean(l) == line), None)
+    if at is None:
+        return ""
+    for l in reversed(lines[:at + 1]):
+        for d in DECLARES:
+            if m := d.match(l):
+                return m[1]
+    return ""
+
+
+def declined_subjects(root, memory):
+    """(rule, function) for each function the coding agent declined a finding in, worked out the first time it is needed."""
+    seen = memory.state.setdefault("declined_subjects", {})  # (rule, line, file) -> function
+    for o, file in memory.declined():
+        key = (o.rule, clean(o.evidence), file)
+        if key not in seen:
+            seen[key] = subject(root, file, o.evidence)
+    return {(rule, name) for (rule, _, _), name in seen.items() if name}
+
+
 def follow_up(found, file, root, memory):
-    """Leave out what this session already heard, and say so when a fix only moved a problem."""
+    """Leave out what this session already heard or turned down, and say so when a fix only moved a problem."""
     if not memory:
         return found
     raised = memory.state.setdefault("raised", {})  # (rule, line) -> file
+    declined = declined_subjects(root, memory)
     text = Path(root, file).read_text(errors="replace") if Path(root, file).is_file() else ""
     have = {clean(l) for l in text.splitlines()}
     out = []
@@ -457,6 +497,12 @@ def follow_up(found, file, root, memory):
         key = (f["rule"], clean(f.get("evidence")))
         if key in raised and raised[key] == file:
             log(review="follow-up", file=file, already_raised=key[1][:80])
+            continue
+        # Turned down in a function: the same rule about that function, wherever it comes up, is what was turned down.
+        about = {name for rule, name in declined if rule == f["rule"] and (re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", str(f.get("evidence")))
+                                                                        or subject(root, file, f.get("evidence")) == name)}
+        if about and f.get("kind") != "plan":
+            log(review="follow-up", file=file, declined_earlier=sorted(about), line=key[1][:80])
             continue
         gone = [line for (rule, line), at in raised.items() if rule == f["rule"] and at == file and line not in have]
         if gone and f.get("kind") != "context":
@@ -485,7 +531,7 @@ def main():
     ap.add_argument("--scope", choices=["new", "touched"], default="new", help="new: problems this change made. touched: also mention, once, those in code it only moved")
     a = ap.parse_args()
     name = a.name
-    # It replies within the review, so a late finding can still wake the coding agent, and twocents counts it as working while a burst settles.
+    # It replies within the review, so a late finding can still wake the coding agent.
     agent = Agent(name, events=["file_changed", "context_shared"], version="0.3.0", description=f"Reviews plans and edits against one principle: {name}.")
     bursts = Bursts()
 
@@ -496,11 +542,11 @@ def main():
         if event.type != "file_changed" or not event.file:
             return []
         remember(event.session, event.file, event.diff)  # what this edit cut, at once: another file may be pasting it now
-        burst = bursts.wait(event)
-        if not burst:
+        diff, added, ticket = bursts.start(event)
+        found = review_change(name, event.project, event.file, diff, added, event.session, a.scope, memory) if added else []
+        if not bursts.finish(ticket):
+            log(review=name, file=event.file, superseded="a newer edit to this file is being reviewed")
             return []
-        diff, added = burst
-        found = review_change(name, event.project, event.file, diff, added, event.session, a.scope, memory)
         return [advice(f) for f in follow_up(found, event.file, event.project, memory)]
 
     agent.run()

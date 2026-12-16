@@ -450,7 +450,7 @@ def consider_note(plan):
 
 
 def wait_note(plan):
-    how_long = "about a minute" if plan.get("landscape") else "about 15 seconds"
+    how_long = "about a minute" if plan.get("landscape") else "about 20 seconds"
     return Advice.note("researching", f"I'm looking for existing code, libraries and products for this ({looking_for(plan)}). It takes "
                                       f"{how_long}. Call `wait_for_advice` before you start building, so you can weigh what exists first.")
 
@@ -477,7 +477,9 @@ def review(event, memory):
         if START == "consider":
             start.append(consider_note(plan))
             return
-        if agent.advisor.supports(event.session, "wait_for_advice"):  # twocents 0.5.0 has no such tool to ask for
+        # Worth a wait only when what exists could change what gets built: a library, or products and projects. Code in the repo,
+        # the agent may well find itself, and the search often turns up only what it wrote: promising that would be noise.
+        if (plan.get("landscape") or isinstance(plan.get("library"), dict)) and agent.advisor.supports(event.session, "wait_for_advice"):
             start.append(wait_note(plan))
         agent.later(event, lambda: notes(fresh(search(), memory)))
 

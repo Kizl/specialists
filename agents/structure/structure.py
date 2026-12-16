@@ -18,18 +18,23 @@ In a repo with code, its own structure counts, so this agent stays silent unless
 2. A read-only agent reads that code and proposes the parts, a safe order, and what must not get lost. Only for that code, and in the
    repo's own layout.
 3. Code checks that the lines it says must survive are really there.
+
+Then it keeps watching the session's edits, in code, with no model calls:
+- After a layout for a new project, the first code file written outside `modules/` and `adapters/` that isn't an entry point gets one note.
+- During a reorganisation, a line it said is easy to lose gets a note once it is gone from the whole repo.
 """
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "review"))
-from kit import MODEL, UNCLEAR, Tasks, ask, in_git, list_files, log, parse  # noqa: E402
+from kit import MODEL, UNCLEAR, Agent, Tasks, ask, in_git, list_files, log, parse  # noqa: E402
 from layout import CODE, SKIP  # noqa: E402
-from twocents_advisor import Advice, Advisor  # noqa: E402
+from twocents_advisor import Advice  # noqa: E402
 
 PRINCIPLE = (Path(__file__).parent / "principle.md").read_text()
 MODEL = os.environ.get("STRUCTURE_MODEL", MODEL)
@@ -136,8 +141,8 @@ def named(items, limit):
     return list(out.items())[:limit]
 
 
-def split(root, task):
-    """Advice on reorganising code that is already there, as (message, fix), or None."""
+def split(root, task, watch=None):
+    """Advice on reorganising code that is already there, as (message, fix), or None. watch, a dict, gets the lines to keep."""
     start = time.time()
     files = [f for f in list_files(root) if f.endswith(CODE) and not SKIP.search(f)]
     shown = "\n".join(f"{f} ({size(root, f)} lines)" for f in files[:400])
@@ -155,6 +160,8 @@ def split(root, task):
     for k in d.get("keep") or []:
         at = find(root, k) if isinstance(k, dict) else None
         keep.append(f"{at}: `{words(k['line'], 160)}` ({words(k.get('why'), 160)})") if at else dropped.append(words(k, 100))
+        if at and watch is not None:
+            watch.setdefault("keep", []).append(dict(at=at, line=words(k["line"], 400), why=words(k.get("why"), 160)))
     log(task=task[-80:], target=target, parts=[p["path"] for p in parts], dropped=dropped, cost=round(cost + more, 5), seconds=round(time.time() - start, 1))
     if len(parts) < 2:
         return None
@@ -195,13 +202,13 @@ def find(root, k):
     return next((f"{path.relative_to(base).as_posix()}:{i}" for i, l in enumerate(path.read_text(errors="replace").splitlines(), 1) if quote in " ".join(l.split())), None)
 
 
-def plan(root, task, wait=None):
-    """The advice for a task as (message, fix), or None."""
+def plan(root, task, wait=None, watch=None):
+    """The advice for a task as (message, fix), or None. watch, a dict, gets what to keep an eye on afterwards."""
     start, task = time.time(), task.strip()[:8000]
     if len(task.split()) < 4 or task.startswith("/") or not in_git(root):
         return None
     if not is_new(root):
-        return split(root, task) if REORGANISE.search(task) else None
+        return split(root, task, watch) if REORGANISE.search(task) else None
     files = "\n".join(list_files(root)[:60]) or "none"
     text, cost = ask(PLAN % dict(principle=PRINCIPLE, files=files, task=task, unclear=UNCLEAR), model=MODEL, system=SYSTEM, effort="low")  # speed matters: the first files come soon
     d = parse(text, "{", "}")
@@ -224,23 +231,75 @@ def plan(root, task, wait=None):
                "so they can be tested in memory, and that everything else only translates. For this task:\n" + bullets(lines))
     if words(d.get("trap"), 260):
         message += f"\n    Watch for: {words(d.get('trap'), 260)}."
+    if watch is not None:
+        watch["modules"] = [name for name, _ in modules]
     return message, ("Lay the code out this way from the first file, in folders called `modules` and `adapters` wherever this language keeps its source. "
                      "Names and split are yours to improve. Test the modules without a network or a database. If the user asked for something else, do that.")
 
 
+# --- watching the edits that follow ----------------------------------------------
+
+ENTRY = re.compile(r"(^|/)(index|main|app|server|cli|__main__|__init__|mod|lib)\.\w+$|(^|/)cmd/|\.(config|d)\.\w+$|(^|/)(vite|webpack|jest|vitest|eslint|tsup|rollup)\.")
+
+
+def new_file(diff):
+    """Whether an edit created its file."""
+    return bool(re.search(r"^@@ -0,0 ", diff, re.M)) and not re.search(r"^-(?!--)", diff, re.M)
+
+
+def astray(file, watch):
+    """A note if a new code file lands outside the layout suggested at the start, or None."""
+    if not watch.get("modules") or watch.get("warned") or not file.endswith(CODE) or SKIP.search(file) or ENTRY.search(file):
+        return None
+    if re.search(r"(^|/)(modules|adapters)/", file) or re.search(r"(^|/)(tests?|__tests__|spec)/|[._-](test|spec)\.\w+$|(^|/)test_", file):
+        return None
+    watch["warned"] = True
+    where = ", ".join(f"modules/{m}" for m in watch["modules"])
+    return Advice.note("layout/astray", f"{file} is outside the layout suggested at the start ({where}, and adapters/). If it holds rules, they belong "
+                                        "in a module that does no IO. If it only connects things or translates, it belongs in adapters/ or the entry point. "
+                                        "If you chose another layout on purpose, carry on.")
+
+
+def still_there(root, line):
+    """Whether a line is still anywhere in the repo's files, committed or not."""
+    r = subprocess.run(["git", "-C", root, "grep", "--untracked", "-q", "-F", "-e", line.strip()], capture_output=True)
+    return r.returncode == 0
+
+
+def lost(root, watch):
+    """Notes for lines marked easy to lose that are gone from the whole repo, once each."""
+    out = []
+    for k in watch.get("keep") or []:
+        if not k.get("told") and len(k["line"].strip()) >= 6 and not still_there(root, k["line"]):
+            k["told"] = True
+            out.append(Advice.note("split/lost", f"`{k['line']}` ({k['at']}) is no longer anywhere in the repo. It was marked as easy to lose in this move: "
+                                                 f"{k['why']}. If it went on purpose, or was rewritten, carry on."))
+    return out
+
+
 tasks = Tasks()
-advisor = Advisor("structure", events=["task_started", "task_clarified"], version="0.2.0",
-                  description="Suggests where code should go, in a new project and when existing code is reorganised.")
+agent = Agent("structure", events=["task_started", "task_clarified", "file_changed"], outcomes=False, version="0.3.0",
+              description="Suggests where code should go, in a new project and when existing code is reorganised, and watches whether it goes there.")
 
 
-@advisor.review
-def review(event):
+@agent.handle
+def review(event, memory):
+    watch = memory.state.setdefault("watch", {})
     task = tasks.text(event)
-    if not task:
+    if task and not memory.state.get("advised"):
+        seen = {}
+        found = plan(event.project, task, wait=lambda: tasks.wait(event), watch=seen)
+        if found:
+            watch.update(seen)  # only what it advised on: a plan it kept to itself is nothing to hold the agent to
+            memory.state["advised"] = True  # at most one plan a session: after that, it only watches
+            return [Advice.note("layout", f"{found[0]}\n{found[1]}")]
+    if event.type != "file_changed" or not event.file:
         return []
-    found = plan(event.project, task, wait=lambda: tasks.wait(event))
-    return [Advice.note("layout", f"{found[0]}\n{found[1]}")] if found else []
+    out = lost(event.project, watch)
+    if new_file(event.diff) and (note := astray(event.file, watch)):
+        out.append(note)
+    return out
 
 
 if __name__ == "__main__":
-    advisor.run()
+    agent.run()

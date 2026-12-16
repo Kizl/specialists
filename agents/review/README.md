@@ -33,12 +33,13 @@ against its principle with one small model call, and sends a note if the plan as
 so. Code drops a note whose quote isn't in the plan. The plan reaches them only if you share `"context"` with them. Claude shares a plan
 when it chooses to, which is not every time.
 
-**They wait for a burst of edits to settle.** When Claude edits the same file again within 4 seconds (`REVIEW_SETTLE`), only the last
-review runs, on everything the burst changed, so a half-finished edit isn't judged. A single edit is reviewed as it was sent. twocents
-counts the agent as working while it waits.
+**They review a burst of edits together.** When Claude edits a file again before the review of its last edit has finished, the new
+review covers everything changed since that burst began, and the older review's findings are dropped, so a half-finished edit isn't judged
+on its own. A single edit is reviewed as it was sent. Nothing waits: twocents runs only a few advisor calls at once.
 
 **They follow up.** A problem already raised in the session isn't raised again. If a fix only replaced the line with one that does the same
-thing, the new finding says so.
+thing, the new finding says so. When Claude declines a finding, they work out which function it was about, and drop later findings of the same
+rule about that function, wherever they come up: a line that calls it or passes it on, or another line in it.
 
 ## What counts as its business
 

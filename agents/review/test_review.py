@@ -195,34 +195,38 @@ class Burst(unittest.TestCase):
         from twocents_advisor import Event
         return Event(type="file_changed", project=root, session=session, file=file, diff=diff, added=added)
 
-    def test_a_burst_is_reviewed_once_and_whole(self):
+    def test_an_edit_during_a_review_is_reviewed_with_it_and_the_older_review_is_dropped(self):
         r = Repo({"m.ts": "const a = 1\n"})
-        b, out = rv.Bursts(settle=0.3), []
+        b = rv.Bursts()
         first = self.edit(r.root, "m.ts", "const a = 1\n", "const a = 1\nconst b = 2\n")
-        import threading
-        t = threading.Thread(target=lambda: out.append(b.wait(first)))
-        t.start()
-        time.sleep(0.1)
+        d1, added1, t1 = b.start(first)
+        self.assertEqual((d1, added1), (first.diff, first.added))  # the first edit is reviewed as sent
         second = self.edit(r.root, "m.ts", "const a = 1\nconst b = 2\n", "const a = 1\nconst b = 2\nconst c = 3\n")
-        last = b.wait(second)
-        t.join()
-        self.assertEqual(out, [None])  # the first edit leaves the review to the last
-        diff, added = last
-        self.assertEqual([a.text for a in added], ["const b = 2", "const c = 3"])
-        self.assertEqual([a.line for a in added], [2, 3])
+        _, added2, t2 = b.start(second)  # arrives while the first is still being reviewed
+        self.assertEqual([(a.line, a.text) for a in added2], [(2, "const b = 2"), (3, "const c = 3")])
+        self.assertFalse(b.finish(t1))  # the second covers the first's lines
+        self.assertTrue(b.finish(t2))
+        third = self.edit(r.root, "m.ts", "const a = 1\nconst b = 2\nconst c = 3\n", "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\n")
+        _, added3, t3 = b.start(third)  # the burst is over: a new one starts
+        self.assertEqual([a.text for a in added3], ["const d = 4"])
+        self.assertTrue(b.finish(t3))
 
     def test_one_edit_is_reviewed_as_sent(self):
         r = Repo({"m.ts": "x\n"})
         ev = self.edit(r.root, "m.ts", "x\n", "x\ny\n")
-        self.assertEqual(rv.Bursts(settle=0).wait(ev), (ev.diff, ev.added))
+        b = rv.Bursts()
+        d, added, t = b.start(ev)
+        self.assertEqual((d, added), (ev.diff, ev.added))
+        self.assertTrue(b.finish(t))
 
-    def test_a_diff_that_no_longer_fits_is_reviewed_at_once(self):
+    def test_a_diff_that_no_longer_fits_is_reviewed_as_sent(self):
         r = Repo({"m.ts": "x\n"})
         ev = self.edit(r.root, "m.ts", "x\n", "x\ny\n")
         Path(r.root, "m.ts").write_text("changed again\n")
-        start = time.time()
-        self.assertEqual(rv.Bursts(settle=5).wait(ev), (ev.diff, ev.added))
-        self.assertLess(time.time() - start, 1)
+        b = rv.Bursts()
+        d, added, t = b.start(ev)
+        self.assertEqual((d, added, t), (ev.diff, ev.added, None))
+        self.assertTrue(b.finish(t))
 
 
 class Plan(unittest.TestCase):
@@ -277,3 +281,27 @@ class FollowUp(unittest.TestCase):
         self.assertIn("raised earlier on `const now = Date.now()`", out[0]["message"])
         other = dict(f, rule="no-io", evidence="await fetch(x)")
         self.assertNotIn("raised earlier", rv.follow_up([other], file, r.root, memory)[0]["message"])
+
+
+class DeclinedSubject(unittest.TestCase):
+    def test_a_declined_function_is_not_raised_again_elsewhere(self):
+        from twocents_advisor import Outcome
+        r = Repo({"src/modules/billing/rates.ts": "export async function todaysRate(c: string) {\n  const res = await fetch(`https://x/${c}`)\n  return res.json()\n}\n",
+                  "src/modules/billing/pay.ts": "export async function pay(rate = todaysRate) {\n  return rate('usd')\n}\nexport function other() {\n  return fetch('https://y')\n}\n"})
+        memory = kit.Memory("s")
+        memory.heard(Outcome(finding="1", rule="no-io", text="", result="declined", evidence="  const res = await fetch(`https://x/${c}`)",
+                             reason="todaysRate is injected one level up"), "src/modules/billing/rates.ts")
+        f = lambda line, rule="no-io": dict(rule=rule, evidence=line, message="m", fix="")
+        out = rv.follow_up([f("export async function pay(rate = todaysRate) {"), f("  return fetch('https://y')"),
+                            f("export async function pay(rate = todaysRate) {", "inject-nondeterminism")], "src/modules/billing/pay.ts", r.root, memory)
+        self.assertEqual([(o["rule"], o["evidence"]) for o in out], [("no-io", "  return fetch('https://y')"),
+                                                                     ("inject-nondeterminism", "export async function pay(rate = todaysRate) {")])
+
+    def test_subject(self):
+        r = Repo({"a.ts": "const load = async (id: string) => {\n  await fetch(id)\n}\nclass S {\n  async save(x: T): Promise<void> {\n    if (x) {\n      await db.put(x)\n    }\n  }\n}\n",
+                  "a.py": "def handler(event):\n    return requests.get(event.url)\n", "a.go": "func (s *Store) Get(id string) error {\n\treturn s.db.Get(id)\n}\n"})
+        self.assertEqual(rv.subject(r.root, "a.ts", "  await fetch(id)"), "load")
+        self.assertEqual(rv.subject(r.root, "a.ts", "      await db.put(x)"), "save")
+        self.assertEqual(rv.subject(r.root, "a.py", "    return requests.get(event.url)"), "handler")
+        self.assertEqual(rv.subject(r.root, "a.go", "\treturn s.db.Get(id)"), "Get")
+        self.assertEqual(rv.subject(r.root, "a.go", "not there"), "")

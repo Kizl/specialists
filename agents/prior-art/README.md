@@ -26,7 +26,9 @@ tells the coding agent straight away, in one of two ways (`--start` in its `args
 
 - **`wait`** (default): "I'm looking for existing code, libraries and products for this. Call `wait_for_advice` before you start
   building." Search and check run in the background, and what they find comes back when the agent waits. If it doesn't wait, the notes
-  reach it with a later step, or with your next message once it has finished; it isn't woken for them.
+  reach it with a later step, or with your next message once it has finished; it isn't woken for them. It asks the agent to wait only
+  when it's checking a library or searching the web, where what exists could change what gets built. A search of the repo alone sends
+  what it finds when it's found, with nothing said up front: it often turns up only code the agent wrote itself, which it leaves out.
 - **`consider`**: "Before you build this, look for what already exists", naming what to look for. Nothing is researched: it's instant,
   and costs only the triage call.
 

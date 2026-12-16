@@ -67,20 +67,26 @@ class Background(unittest.TestCase):
     def review(self, type, replies, **kw):
         from twocents_advisor import Event
         replies = [(json.dumps(r), 0.001) for r in replies]
-        with mock.patch.object(pa, "ask", side_effect=replies) as ask:
+        with mock.patch.object(pa, "ask", side_effect=replies) as ask, mock.patch.object(pa, "check_library", return_value=None):
             out = pa.review(Event(type=type, project=SHOP, session="s", **kw), pa.agent.memory("s"))
             for t in [t for t in __import__("threading").enumerate() if t.daemon and t.is_alive() and t.name.startswith("Thread")]:
                 t.join(5)
             return out, ask.call_count
 
     def test_research_is_sent_later(self):
-        out, calls = self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
+        out, calls = self.review("task_started", [{"research": True, "needs": ["retry"], "library": {"name": "p-retry", "for": "retry"}}, [GOOD]],
+                                 prompt="call the shipping API with retries")
         self.assertEqual(([a.rule for a in out], calls), (["researching"], 2), "the review returns at once; the search ran in the background")
         self.assertIn("wait_for_advice", out[0].text)
-        self.assertIn("about 15 seconds", out[0].text, "no web search planned")
+        self.assertIn("about 20 seconds", out[0].text, "no web search planned")
         self.assertEqual([m for m, _ in self.sent], ["status", "advice", "status"])
         self.assertEqual(self.sent[1][1]["advice"][0]["rule"], "reuse/persist")
         self.assertEqual([p["working"] for m, p in self.sent if m == "status"], [True, False])
+
+    def test_a_search_of_the_repo_alone_promises_nothing(self):
+        out, calls = self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
+        self.assertEqual((out, calls), ([], 2), "what it finds is sent when found, with no wait asked for")
+        self.assertEqual([m for m, _ in self.sent], ["status", "advice", "status"])
 
     def test_nothing_to_research_says_nothing_and_isnt_working(self):
         out, calls = self.review("task_started", [{"research": False}], prompt="rename the order total field")
