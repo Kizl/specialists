@@ -100,7 +100,7 @@ def main():
         if mentioned and not c.get("mention") or c.get("mention") and not mentioned:
             t["mention"] += 1
             print(f"MENTION      {c['id']}: {'said' if mentioned else 'should have said'} that the code already had a problem")
-        said = {clean(f["evidence"]): f for f in found if f["confidence"] >= 0.7}
+        said = {clean(f["evidence"]): f for f in found}
         expected = set()
         for want in c.get("flag") or []:  # a list means any of these lines will do
             lines = {clean(w) for w in (want if isinstance(want, list) else [want])}
