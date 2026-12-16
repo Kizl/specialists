@@ -4,7 +4,7 @@
   python3 eval.py [--n 3] [--only io-helper,alias] [--principle logic-io] [--also ../../evals/cases.jsonl]
 
 Each case makes one edit in a copy of a small repo from evals/repos. `flag` lists the lines that must be reported; anything
-else is a false alarm. `files` is what else has changed by then, such as the file code was moved out of. `mention`: it must note, as context, that moved code
+else is a false alarm. `history` lists advice the coding agent declined earlier in the session. `files` is what else has changed by then, such as the file code was moved out of. `mention`: it must note, as context, that moved code
 already had a problem; otherwise it mustn't. `because` is the other file the message must point to. Exits 1 on a miss, a false alarm or an error. --also replays rule cases, which have a diff and no repo.
 """
 import argparse
@@ -22,8 +22,9 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kit import Memory  # noqa: E402
 from review import clean, review_change  # noqa: E402
-from twocents_advisor import AddedLine  # noqa: E402
+from twocents_advisor import AddedLine, Outcome  # noqa: E402
 
 HERE = Path(__file__).parent
 
@@ -79,7 +80,11 @@ def main():
         t = time.time()
         try:
             root, diff, added = setup(c, tmp)
-            return c, review_change(c["principle"], root, c["file"], diff, added, session=root), time.time() - t, None
+            memory = Memory(root)
+            for h in c.get("history") or []:
+                memory.heard(Outcome(finding="", rule=h["rule"], text=h.get("text", ""), result=h.get("result", "declined"),
+                                     evidence=h["evidence"], reason=h.get("reason", "")), h.get("file", ""))
+            return c, review_change(c["principle"], root, c["file"], diff, added, session=root, memory=memory), time.time() - t, None
         except Exception as e:
             return c, [], time.time() - t, e
 

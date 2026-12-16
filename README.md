@@ -38,6 +38,10 @@ has its own policy for it. The rules can't tell the difference: they see only th
 **Agents only advise.** They send messages to the coding agent, which decides what to do and is the only one that changes files. They
 read and search, and nothing else: `agents/kit.py` refuses to give a model a tool that can edit files or run commands.
 
+**Agents remember the session.** `kit.Agent` keeps what each agent knows about a session, including what came of its advice: twocents
+tells it when the coding agent fixes, declines or ignores a finding. An agent can also keep working after it replies, and speak when it's
+ready. That advice reaches the coding agent with its next step or turn, so the reviewers still reply within the review.
+
 ## What leaves your machine
 
 The agents call models through [Claude Code](https://claude.com/claude-code), with your login and at your cost: mostly `claude-haiku-5-5`, at about $0.001 a call. `prior-art`

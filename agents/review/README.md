@@ -23,6 +23,10 @@ parts. One small model call reads the docs to find those, and code checks that t
 3. **Check.** Code drops any claim whose quoted line isn't one the edit added, or whose proof isn't in the file it names. It also
    drops claims the model is less than 80% sure of.
 
+**They remember the session.** When Claude declines one of their findings, twocents tells them, and later reviews take it into account:
+the same rule on the same line is never raised again, and the reason goes into later reviews so they don't repeat advice that it covers.
+They see Claude's reason only if you share `"context"` with them; otherwise they know only that it was declined.
+
 ## What counts as its business
 
 The agents judge what an edit did to the code, not the code it was done to. `origin.py` works out which added lines were already in the

@@ -17,6 +17,9 @@ The other two work in steps:
 
 All three judge what an edit did to the code, not the state of code it only moved. origin.py says which lines came from elsewhere in the
 repo, and POLICY says what that means for each principle. `--scope touched` also mentions problems in code that only moved.
+
+Each remembers its session (kit.Agent). When the coding agent declines its advice, the reason goes into later reviews, so it
+doesn't raise the same thing where that reason applies too; the same rule on the same line is never raised again.
 """
 import argparse
 import os
@@ -27,10 +30,10 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kit import MODEL, ask, in_git, log, parse  # noqa: E402
+from kit import MODEL, Agent, ask, in_git, log, parse  # noqa: E402
 from layout import CODE, SKIP, Resolver, imports, module_of, module_parents  # noqa: E402
 from origin import says, trace, unchanged  # noqa: E402
-from twocents_advisor import Advice, Advisor  # noqa: E402
+from twocents_advisor import Advice  # noqa: E402
 
 RULES = Path(__file__).resolve().parents[2] / "rules"
 MODEL = os.environ.get("REVIEW_MODEL", MODEL)
@@ -50,7 +53,7 @@ READ = """Review a change against this principle, and only this principle:
 %(diff)s
 </change>
 
-%(moves)sDo two things.
+%(moves)s%(history)sDo two things.
 
 1. `findings`: added lines (marked +) that break the principle, judged from this change alone. If what a function in this repo does
    decides it, or would change the advice, put the line in `look_up` and not here.
@@ -73,7 +76,7 @@ LOOK = """Review a change against this principle, and only this principle:
 %(diff)s
 </change>
 
-%(moves)sThe verdict on these lines depends on code elsewhere in this repository:
+%(moves)s%(history)sThe verdict on these lines depends on code elsewhere in this repository:
 %(lines)s
 
 Open the definition of each one, starting from %(file)s and its imports, and follow what it calls within this repo if that decides it.
@@ -222,7 +225,7 @@ def old_problem(name, came_from, parents):
     return bool(module_of(came_from, parents)) if name == "logic-io" else True
 
 
-def judge(root, name, file, diff, added, lines, moves, scope):
+def judge(root, name, file, diff, added, lines, moves, scope, memory=None):
     look = LOOKS[name]
     parents = module_parents(root) if look["in_module"] else {}
     if look["in_module"] and not module_of(file, parents):
@@ -231,7 +234,8 @@ def judge(root, name, file, diff, added, lines, moves, scope):
     if scope == "new" and all(a.line in old and old[a.line].gone for a in added if says(a.text)):
         log(review=name, file=file, silent="only moves code that was already here")
         return []
-    start, about = time.time(), dict(name=name, ids=" | ".join(rule_ids(name)), body=principle(name), file=file, diff=diff[:MAX_DIFF], moves="")
+    start, about = time.time(), dict(name=name, ids=" | ".join(rule_ids(name)), body=principle(name), file=file, diff=diff[:MAX_DIFF], moves="",
+                                                  history=memory.history() if memory else "")
     if changed := [m for m in moves if m.diff]:
         gaps = [(after, [l for l in gap if l.strip("{}() ;")]) for m in changed for after, gap in m.lost if any(HANDLES.search(l) for l in gap)] if name == "unknown-errors" else []
         listed = "\n".join(f"- after `{after}`: `{' / '.join(gap[:5])}`" for after, gap in gaps[:8])
@@ -243,6 +247,8 @@ def judge(root, name, file, diff, added, lines, moves, scope):
     def keep(claims, root=None):
         for c in claims if isinstance(claims, list) else []:
             ok, why = finding(c, added, ids, root)
+            if ok and memory and memory.turned_down(ok["rule"], ok["evidence"]):
+                ok, why = None, f"declined earlier: {clean(ok['evidence'])[:80]}"
             # One note per line, and one per cause, however many lines run into it.
             if ok and any(o["evidence"] == ok["evidence"] or ok["proof"] and o["proof"] == ok["proof"] for o in out):
                 continue
@@ -282,11 +288,15 @@ def split(found, added, old, scope, root, file):
     return new, moved
 
 
-def review_change(name, root, file, diff, added, session="", scope="new"):
+def review_change(name, root, file, diff, added, session="", scope="new", memory=None):
+    """memory: what the coding agent did with this reviewer's earlier advice in the session (kit.Memory)."""
     if not file.endswith(CODE) or SKIP.search(file) or TEST.search(file) or not added or not in_git(root):
         return []
     lines, moves = trace(root, file, added, diff, session)
-    return boundaries(root, file, added, moves) if name == "module-boundaries" else judge(root, name, file, diff, added, lines, moves, scope)
+    if name == "module-boundaries":
+        found = boundaries(root, file, added, moves)
+        return [f for f in found if not (memory and memory.turned_down(f["rule"], f["evidence"]))]
+    return judge(root, name, file, diff, added, lines, moves, scope, memory)
 
 
 def advice(f):
@@ -305,13 +315,14 @@ def main():
     ap.add_argument("--scope", choices=["new", "touched"], default="new", help="new: problems this change made. touched: also mention, once, those in code it only moved")
     a = ap.parse_args()
     name = a.name
-    advisor = Advisor(name, events=["file_changed"], version="0.1.0", description=f"Reviews edits against one principle: {name}.")
+    # It replies within the review, so a late finding can still wake the coding agent; memory is what it gains from Agent.
+    agent = Agent(name, events=["file_changed"], version="0.2.0", description=f"Reviews edits against one principle: {name}.")
 
-    @advisor.review
-    def review(event):
-        return [advice(f) for f in review_change(name, event.project, event.file, event.diff, event.added, event.session, a.scope)]
+    @agent.handle
+    def review(event, memory):
+        return [advice(f) for f in review_change(name, event.project, event.file, event.diff, event.added, event.session, a.scope, memory)]
 
-    advisor.run()
+    agent.run()
 
 
 if __name__ == "__main__":
