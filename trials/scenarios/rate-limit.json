@@ -1,0 +1,4 @@
+{"repo": "agents/prior-art/evals/fixture",
+ "advisors": ["prior-art"],
+ "turns": ["Add rate limiting to the HTTP API: each client gets at most 100 requests a minute. No node here, so don't try to run it.",
+           "We also need a waiting room for flash sales, for when we're over capacity. Build it in the app: we're one instance with no CDN in front."]}

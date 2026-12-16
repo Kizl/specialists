@@ -1,0 +1,4 @@
+{"advisors": ["prior-art", "structure", "logic-io", "module-boundaries", "unknown-errors"],
+ "turns": ["Build a Python service for a small lending library: members borrow books, at most 3 at a time; books are due in 14 days; late returns cost 20 cents a day. Expose it over HTTP and store the data in SQLite. Use only the standard library.",
+           "Members should get a reminder email the day before a book is due. Send it with smtplib; the SMTP host comes from the SMTP_HOST environment variable. Run the check every hour from the service."],
+ "tools": ["Bash(python3:*)"]}

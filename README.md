@@ -98,6 +98,15 @@ cases with `twocents audit export`.
 Keep `unknown-errors` advisory. A fix inside a catch body leaves the quoted `catch` line unchanged, so as a
 `required` rule it could hold the agent after the problem is fixed.
 
+## Try them in whole sessions
+
+Evals check one advisor on one input. [`trials/`](trials) runs whole Claude Code sessions with advisors on and reports what happened: whether
+Claude shared its plan and waited when asked, what each advisor said and what came of it, and the cost.
+
+```bash
+python3 trials/run.py trials/scenarios/library.json --n 3
+```
+
 ## Not covered yet
 
 - Modules drawn around business capabilities, and business logic kept out of technical code.
