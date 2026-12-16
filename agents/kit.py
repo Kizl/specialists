@@ -31,8 +31,8 @@ def ask(prompt, cwd=None, tools="", timeout=75, model=MODEL, system=RESEARCHER, 
             *(["--effort", effort] if effort else []),
             *(["--allowedTools", "WebSearch"] if tools == "WebSearch" else []),
             "--system-prompt", system, "--output-format", "json"]
-    # SKILL_ISSUE_DISABLE: this call is itself a Claude session, and must not be reviewed.
-    r = subprocess.run(args, input=prompt, cwd=cwd or tempfile.gettempdir(), env=dict(os.environ, SKILL_ISSUE_DISABLE="1"),
+    # TWOCENTS_DISABLE: this call is itself a Claude session, and must not be reviewed.
+    r = subprocess.run(args, input=prompt, cwd=cwd or tempfile.gettempdir(), env=dict(os.environ, TWOCENTS_DISABLE="1"),
                        capture_output=True, text=True, timeout=timeout)
     try:
         out = json.loads(r.stdout)

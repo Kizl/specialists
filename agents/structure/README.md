@@ -32,7 +32,7 @@ The repo's own structure counts, so it stays silent unless the task is to reorga
 
 This takes about 30 seconds for a 1,000-line file, and under a cent. Claude has usually started by then, so it arrives as a second opinion.
 
-Don't expect much from this part yet. On 2026-12-14, Opus 5.5 split skill-issue's 1,054-line `engine.go` three times with the advice. All three kept the tests passing, but so did
+Don't expect much from this part yet. On 2026-12-14, Opus 5.5 split twocents's 1,054-line `engine.go` three times with the advice. All three kept the tests passing, but so did
 the one session without any advisors, and the session that followed the advice most closely moved the least code (it left 803 lines; the others left 264 and 284, and the one without advisors 517).
 
 It speaks at most once per session, and only as advice.

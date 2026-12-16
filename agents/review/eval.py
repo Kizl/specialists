@@ -23,7 +23,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from review import clean, review_change  # noqa: E402
-from skill_issue_advisor import AddedLine  # noqa: E402
+from twocents_advisor import AddedLine  # noqa: E402
 
 HERE = Path(__file__).parent
 

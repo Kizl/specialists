@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reviews each edit against one engineering principle, using the whole repo and not only the diff.
 
-    python3 review.py module-boundaries     # stdio: skill-issue starts it per project
+    python3 review.py module-boundaries     # stdio: twocents starts it per project
     python3 review.py logic-io
     python3 review.py unknown-errors
 
@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kit import MODEL, ask, in_git, log, parse  # noqa: E402
 from layout import CODE, SKIP, Resolver, imports, module_of, module_parents  # noqa: E402
 from origin import says, trace, unchanged  # noqa: E402
-from skill_issue_advisor import Advice, Advisor  # noqa: E402
+from twocents_advisor import Advice, Advisor  # noqa: E402
 
 RULES = Path(__file__).resolve().parents[2] / "rules"
 MODEL = os.environ.get("REVIEW_MODEL", MODEL)

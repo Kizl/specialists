@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Structure: suggest where code should go, when a project starts and when existing code is reorganised.
 
-    python3 structure.py      # stdio: skill-issue starts it per project
+    python3 structure.py      # stdio: twocents starts it per project
 
 The other specialists check code against a structure that is already there. A new project has none, so unless something
 is said at the start, there is nothing for them to check.
@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "review"))
 from kit import MODEL, UNCLEAR, Tasks, ask, in_git, list_files, log, parse  # noqa: E402
 from layout import CODE, SKIP  # noqa: E402
-from skill_issue_advisor import Advice, Advisor  # noqa: E402
+from twocents_advisor import Advice, Advisor  # noqa: E402
 
 PRINCIPLE = (Path(__file__).parent / "principle.md").read_text()
 MODEL = os.environ.get("STRUCTURE_MODEL", MODEL)
@@ -148,7 +148,7 @@ def split(root, task):
     if d.get("reorganise") is not True or decided or not target:
         log(task=task[-80:], silent="the user has decided the layout" if decided else "doesn't reorganise existing code", cost=round(cost, 5), seconds=round(time.time() - start, 1))
         return None
-    text, more = ask(SPLIT % dict(principle=PRINCIPLE, task=task, target=", ".join(target)), cwd=root, tools="Read,Grep,Glob", model=MODEL, system=SYSTEM, timeout=130, effort="low")  # skill-issue gives up after 150 seconds
+    text, more = ask(SPLIT % dict(principle=PRINCIPLE, task=task, target=", ".join(target)), cwd=root, tools="Read,Grep,Glob", model=MODEL, system=SYSTEM, timeout=130, effort="low")  # twocents gives up after 150 seconds
     d = parse(text, "{", "}")
     parts = [p for p in d.get("parts") or [] if isinstance(p, dict) and re.fullmatch(r"[\w./@-]+", str(p.get("path") or "")) and ".." not in p["path"]][:5]
     keep, dropped = [], []

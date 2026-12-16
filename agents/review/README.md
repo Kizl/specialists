@@ -4,7 +4,7 @@ Three agents that each check every edit against one engineering principle, with 
 `logic-io`, `module-boundaries` and `unknown-errors`. The principles are the files in [`rules/`](../../rules); this folder only adds
 how to check them.
 
-Each is an MCP server with one tool, `review`, started by [skill-issue](https://github.com/Kizl/skill-issue). They need Python 3.9+
+Each is an MCP server with one tool, `review`, started by [twocents](https://github.com/Kizl/twocents). They need Python 3.9+
 and a signed-in `claude` command. There is nothing else to install.
 
 ## How they work
@@ -60,18 +60,18 @@ Measured on 2026-12-13:
 
 - On every test case, three runs each, the final version caught 134 of 135 problems, with 1 false alarm in 252 clean reviews. Those
   cases were used to improve it, so expect less on new code. The weakest is a Go call whose returned error is ignored: 16 of 20.
-- In the one session that kept its problem, Claude wrote the file with a shell command. skill-issue didn't see those then; in a
+- In the one session that kept its problem, Claude wrote the file with a shell command. twocents didn't see those then; in a
   git checkout it does now.
 - In refactors, measured on 2026-12-14: the 23 test cases for moved code had a false alarm in 21 of 46 reviews before the agents knew what had moved, and in none
   of 69 since, with no real problem missed. These cases were also used to improve it.
-- As a harder test, 18 error checks were deleted, one at a time, from files that Claude had split out of skill-issue's 1,054-line `engine.go`. The agent noticed
+- As a harder test, 18 error checks were deleted, one at a time, from files that Claude had split out of twocents's 1,054-line `engine.go`. The agent noticed
   14 or 15 of them in each of three runs, and said nothing about the 28 files as Claude wrote them.
 - Code that is deleted and doesn't turn up anywhere isn't noticed: the agents look at one edit at a time.
 - If you ask for the very thing a principle forbids, Claude usually does what you asked and adds an `allow` comment saying so.
 - `module-boundaries` takes well under a second, or about 5 when it has to read the docs. The others take 5 to 20 seconds and about $0.001 an edit.
   Claude keeps working meanwhile, and is woken if it has already finished.
 - `unknown-errors` is the one most likely to be arguable. Over every source file of two real repos it made 10 notes. One was a real
-  hang and one a real bug in how skill-issue read replies; some of the rest are a matter of taste.
+  hang and one a real bug in how twocents read replies; some of the rest are a matter of taste.
 
 ## Change them
 

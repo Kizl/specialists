@@ -1,10 +1,10 @@
 #!/bin/sh
-# ./install.sh            links every rule here into skill-issue's user rules, so they apply to each repo you connect
+# ./install.sh            links every rule here into twocents's user rules, so they apply to each repo you connect
 # ./install.sh --agents   removes those links, because the agents cover the same principles
 # Both print how to turn on agents. Safe to run again. Neither touches a rule file that isn't a link to this folder.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-home="${SKILL_ISSUE_HOME:-$HOME/.skill-issue}"
+home="${TWOCENTS_HOME:-$HOME/.twocents}"
 dest="$home/rules"
 case "$1" in "" | --agents) ;; *) echo "usage: $0 [--agents]" >&2; exit 2 ;; esac
 mkdir -p "$dest"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prior art: when a task starts, find what already exists before the agent builds its own.
 
-    python3 prior_art.py                        # stdio: skill-issue starts it per project
+    python3 prior_art.py                        # stdio: twocents starts it per project
     python3 prior_art.py --http 127.0.0.1:7610  # one service for every session
 
 1. Triage: one small model call decides whether the task builds something worth researching. Most don't.
@@ -30,10 +30,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kit import UNCLEAR, Tasks, ask, in_git, list_files, log, parse  # noqa: E402
-from skill_issue_advisor import Advice, Advisor  # noqa: E402
+from twocents_advisor import Advice, Advisor  # noqa: E402
 
 MODEL = os.environ.get("PRIOR_ART_MODEL", "claude-haiku-5-5")
-WEB_TIMEOUT = 110  # seconds; skill-issue gives up after 150
+WEB_TIMEOUT = 110  # seconds; twocents gives up after 150
 MAX_FINDS = 3
 MAX_OPTIONS = 6
 FEW_STARS = 100  # below this a GitHub project is unproven: at most one is passed on, last and marked

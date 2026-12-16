@@ -5,7 +5,7 @@ from unittest import mock
 
 import kit
 from kit import Tasks
-from skill_issue_advisor import Event
+from twocents_advisor import Event
 
 
 class OnlyAdvises(unittest.TestCase):

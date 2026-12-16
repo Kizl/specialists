@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import kit  # noqa: E402
 import layout  # noqa: E402
 import review as rv  # noqa: E402
-from skill_issue_advisor import AddedLine  # noqa: E402
+from twocents_advisor import AddedLine  # noqa: E402
 
 HERE = Path(__file__).parent
 

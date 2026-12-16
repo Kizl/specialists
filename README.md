@@ -1,12 +1,12 @@
 # Specialists
 
 Narrow advisors for a coding agent, one engineering principle each. They are plugins for other tools. Today that's
-[skill-issue](https://github.com/Kizl/skill-issue), which runs them beside the agent and passes on what they find.
+[twocents](https://github.com/Kizl/twocents), which runs them beside the agent and passes on what they find.
 
 There are two kinds:
 
 - **Rules** judge a change from its diff and nothing else. A rule is a markdown file: what to flag, what correct code
-  looks like, and what to leave alone. skill-issue makes one small model call per rule on every edit it applies to.
+  looks like, and what to leave alone. twocents makes one small model call per rule on every edit it applies to.
 - **Agents** do work a diff can't answer, in several steps and with tools. An agent is a small server.
 
 ## Rules
@@ -51,11 +51,11 @@ also searches the web, which costs far more (about $0.20 to $0.30 a search), and
 
 None of them read `.env` files, `*.pem` or `*.key`.
 
-## Use with skill-issue
+## Use with twocents
 
 You need macOS or Linux, Python 3.9 or later, git, and Claude Code, signed in.
 
-With skill-issue installed, link the rules so they apply to every repo you connect:
+With twocents installed, link the rules so they apply to every repo you connect:
 
 ```bash
 ./install.sh
@@ -69,7 +69,7 @@ To use the agents in place of the rules:
 ./install.sh --agents
 ```
 
-That removes the rule links and prints what to add to skill-issue's config. Agents are off until you add it.
+That removes the rule links and prints what to add to twocents's config. Agents are off until you add it.
 
 ## Change a rule
 
@@ -80,12 +80,12 @@ Most false alarms are prevented by the list of what is *not* a violation. After 
 cases from this folder:
 
 ```bash
-skill-issue eval evals/cases.jsonl --n 3
+twocents eval evals/cases.jsonl --n 3
 ```
 
 It calls the model for every case, and exits 1 on any miss, false alarm or error. When a rule gets
-something wrong in real work, record it with `skill-issue audit label` or `audit miss`, then add it to the
-cases with `skill-issue audit export`.
+something wrong in real work, record it with `twocents audit label` or `audit miss`, then add it to the
+cases with `twocents audit export`.
 
 Keep `unknown-errors` advisory. A fix inside a catch body leaves the quoted `catch` line unchanged, so as a
 `required` rule it could hold the agent after the problem is fixed.

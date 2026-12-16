@@ -7,7 +7,7 @@ from unittest import mock
 
 import origin
 import review as rv
-from skill_issue_advisor import AddedLine
+from twocents_advisor import AddedLine
 from test_review import Repo
 
 LOAD = '''export function load(path) {

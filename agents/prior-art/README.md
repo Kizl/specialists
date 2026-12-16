@@ -3,7 +3,7 @@
 When a task starts, this agent looks for what already exists, in the repo and in the world, and tells the coding agent.
 Nobody has to ask for it: "build a waiting room service" is enough.
 
-It is an MCP server with one tool, `review`, started by [skill-issue](https://github.com/Kizl/skill-issue). It needs
+It is an MCP server with one tool, `review`, started by [twocents](https://github.com/Kizl/twocents). It needs
 Python 3.9+ and a signed-in `claude` command. There is nothing else to install.
 
 ## How it works
@@ -27,7 +27,7 @@ It also answers when the coding agent uses `consult` or `share_context`. All of 
 
 ## Turn it on
 
-Add this to `~/.skill-issue/config.json` for every repo, or to a repo's `.skill-issue/config.json` for one
+Add this to `~/.twocents/config.json` for every repo, or to a repo's `.twocents/config.json` for one
 (`../../install.sh` prints it with the path filled in):
 
 ```json
@@ -71,4 +71,4 @@ python3 eval.py --n 3                # every case in evals/cases.jsonl, against 
 `eval.py` exits 1 on a missed find, on noise or on an error. Finds beyond the expected ones are printed as `EXTRA`, to judge
 by eye. To test against your own repo, write cases for it and pass `--cases FILE --repo DIR`.
 
-`../skill_issue_advisor.py` is a copy of skill-issue's Python SDK (Apache-2.0), because it isn't on PyPI yet.
+`../twocents_advisor.py` is a copy of twocents's Python SDK (Apache-2.0), because it isn't on PyPI yet.
