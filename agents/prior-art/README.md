@@ -28,7 +28,8 @@ It also answers when the coding agent uses `consult` or `share_context`. All of 
 ## Turn it on
 
 Add this to `~/.twocents/config.json` for every repo, or to a repo's `.twocents/config.json` for one
-(`../../install.sh` prints it with the path filled in):
+(`../../install.sh` prints it with the path filled in). In a repo's config, run `twocents trust` afterwards:
+twocents won't start an advisor from a repo until you approve it.
 
 ```json
 {"advisors": {"prior-art": {
