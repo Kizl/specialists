@@ -51,7 +51,8 @@ also searches the web, which costs far more (about $0.20 to $0.30 a search), and
 |---|---|
 | `prior-art` | your requests, your answers, what the coding agent shares or asks, and your repo's code. A web search gets a question it writes from these, not your code |
 | `structure` | your requests and answers, and the names of your files. When you ask to reorganise code, also that code |
-| `logic-io`, `module-boundaries`, `unknown-errors` | each edit, and the code it calls. `module-boundaries` rarely needs a model: it reads your docs with one if the repo has no `modules` folder |
+| `logic-io`, `unknown-errors` | each edit, and the code it calls. With the suggested config (`"share": ["context"]`), also the coding agent's reason when it declines their advice. Without it, they only learn that it was declined |
+| `module-boundaries` | each edit, and the imports it adds. It rarely needs a model: it reads your docs with one if the repo has no `modules` folder. It's told when its advice is declined, but not why |
 
 None of them read `.env` files, `*.pem` or `*.key`.
 

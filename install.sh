@@ -25,16 +25,16 @@ for f in "$here"/rules/*.md; do
 done
 
 echo
-echo "Agents are off until you add them to $home/config.json. prior-art and structure see your prompts; the others see only edits."
+echo "Agents are off until you add them to $home/config.json. prior-art and structure see your prompts. The others see edits, and logic-io and unknown-errors also see why the coding agent declined their advice."
 [ "$1" = --agents ] || echo "The last three replace the rules: run $0 --agents before you add them."
 cat <<END
 
   {"advisors": {
     "prior-art":         {"command": "python3", "args": ["$here/agents/prior-art/prior_art.py"], "share": ["prompt", "context"]},
     "structure":         {"command": "python3", "args": ["$here/agents/structure/structure.py"], "share": ["prompt"]},
-    "logic-io":          {"command": "python3", "args": ["$here/agents/review/review.py", "logic-io"]},
+    "logic-io":          {"command": "python3", "args": ["$here/agents/review/review.py", "logic-io"], "share": ["context"]},
     "module-boundaries": {"command": "python3", "args": ["$here/agents/review/review.py", "module-boundaries"]},
-    "unknown-errors":    {"command": "python3", "args": ["$here/agents/review/review.py", "unknown-errors"]}
+    "unknown-errors":    {"command": "python3", "args": ["$here/agents/review/review.py", "unknown-errors"], "share": ["context"]}
   }}
 END
 exit $status

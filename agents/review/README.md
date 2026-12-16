@@ -25,7 +25,8 @@ parts. One small model call reads the docs to find those, and code checks that t
 
 **They remember the session.** When Claude declines one of their findings, twocents tells them, and later reviews take it into account:
 the same rule on the same line is never raised again, and the reason goes into later reviews so they don't repeat advice that it covers.
-They see Claude's reason only if you share `"context"` with them; otherwise they know only that it was declined.
+They see Claude's reason only if you share `"context"` with them, as the config `install.sh` prints does for `logic-io` and `unknown-errors`. Otherwise
+they know only that it was declined, and skip only the exact same finding. `module-boundaries` calls no model, so it has no use for the reason.
 
 ## What counts as its business
 
@@ -49,7 +50,7 @@ They skip tests, files that aren't TypeScript, JavaScript, Python or Go, and any
 ## Turn them on
 
 `../../install.sh --agents` removes the matching rules and prints the config. Don't run an agent and its rule together: the coding
-agent would hear everything twice. They see edits and files in the repo, not your prompts.
+agent would hear everything twice. They see edits and files in the repo, not your prompts. In that config, `logic-io` and `unknown-errors` also get the coding agent's reason when it declines their advice.
 
 `REVIEW_MODEL` changes the model (default `claude-haiku-5-5`).
 
