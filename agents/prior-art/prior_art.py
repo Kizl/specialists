@@ -86,7 +86,7 @@ do, when an existing dependency already covers it, or when the task says to writ
 others have built (a job queue, a feature-flag service, a chat backend, search), or asks what exists. Not for a function, an endpoint or a
 change to existing code, and not when the task says what to adopt or that the decision is made. Write it as one generic question that names the kind of system, what
 it is for, and the language or platform if given, in under 25 words: not how to build it. It goes to a web search: leave out names of people, companies,
-customers, internal projects and files, and anything confidential.%(asked)s"""
+customers, internal projects and files, and anything confidential.%(asked)s%(earlier)s"""
 
 SEARCH = """A coding agent is about to do the task below in this repository. Find code ALREADY HERE that does part of it, so the
 agent reuses it and doesn't write it again. You can only read and search.
@@ -323,12 +323,23 @@ def landscape_once(session, question):
 
 # --- the workflow ------------------------------------------------------------
 
-def research(root, task, session="", wait=None, background=None):
+EARLIER = """
+
+Already researched earlier in this session, and told to the agent:
+%s
+If this message carries on that work (answers a question about it, picks an option, adds a constraint or a detail) and needs nothing
+new, `research` is false. It is true only for new logic or a new system that wasn't researched above."""
+
+
+def research(root, task, session="", wait=None, background=None, earlier=(), noted=None):
     """Findings for a task, as a list of dicts with rule, ref, message, fix and confidence. If the task could mean quite
     different things, calls wait() and finds nothing: what exists for the wrong meaning is noise.
 
     With background, triage happens now and the search is handed to background(search, plan), where search() returns the
-    findings; research then returns []."""
+    findings; research then returns [].
+
+    earlier: (task, needs) pairs already researched in this session, so a reply about the same work isn't researched again.
+    noted(plan) is called when this task is researched."""
     start, task = time.time(), task.strip()[:6000]
     if len(task.split()) < 4 or task.startswith("/"):
         return []
@@ -340,7 +351,9 @@ def research(root, task, session="", wait=None, background=None):
         asked = list(_asked.get(session, {})) if session else []
     text, cost = ask(TRIAGE % dict(ecosystem=kind, deps=", ".join(deps[:80]) or "none", files=show(files) or "none yet", task=task, unclear=UNCLEAR,
                                    asked="\nAlready asked in this session; if one covers the task, repeat it word for word:\n"
-                                         + "\n".join(f"- {q}" for q in asked) if asked else ""))
+                                         + "\n".join(f"- {q}" for q in asked) if asked else "",
+                                   earlier=EARLIER % "\n".join(f"- {' '.join(t.split())[:300]} (looked for: {'; '.join(map(str, n))})" for t, n in earlier[-3:])
+                                   if earlier else ""))
     plan = parse(text, "{", "}")
     trace = dict(task=task[:80], needs=plan.get("needs"), triage_s=round(time.time() - start, 1), cost=cost)
     if plan.get("research") is not True:
@@ -350,6 +363,8 @@ def research(root, task, session="", wait=None, background=None):
         log(**trace, waiting="to learn what is meant", found=[])
         wait()
         return []
+    if noted:
+        noted(plan)
     if background:
         background(lambda: search(root, task, session, plan, files, man, kind, deps, before, repo, trace, start, cost), plan)
         return []
@@ -469,8 +484,10 @@ def review(event, memory):
     # A consult waits for its answer (twocents counts a reply to it as one). Anything else is researched in the background,
     # unless this twocents is too old to take advice sent later: then late is better than never.
     later = event.type != "consult" and (START == "consider" or agent.advisor.can_say(event.session))
+    done = memory.state.setdefault("researched", [])
     found = research(event.project, task, event.session, wait=(lambda: tasks.wait(event)) if asked else None,
-                     background=background if later else None)
+                     background=background if later else None, earlier=list(done),
+                     noted=lambda plan: done.append((task, plan.get("needs") or [])))
     return start + notes(fresh(found, memory))
 
 

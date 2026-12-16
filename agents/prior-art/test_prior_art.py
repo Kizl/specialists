@@ -115,6 +115,22 @@ class Background(unittest.TestCase):
         self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")
         self.assertEqual([m for m, _ in self.sent], ["status", "status"], "net.ts was written in this session")
 
+    def test_triage_hears_what_this_session_already_researched(self):
+        self.review("task_started", [{"research": True, "needs": ["visitor queue"]}, [GOOD]], prompt="we need a waiting room for flash sales")
+        replies = [(json.dumps({"research": False}), 0.001)]
+        from twocents_advisor import Event
+        with mock.patch.object(pa, "ask", side_effect=replies) as ask:
+            out = pa.review(Event(type="task_started", project=SHOP, session="s", prompt="build it in the app, we're one instance"), pa.agent.memory("s"))
+        self.assertEqual(out, [])
+        prompt = ask.call_args[0][0]
+        self.assertIn("Already researched earlier in this session", prompt)
+        self.assertIn("we need a waiting room for flash sales (looked for: visitor queue)", prompt)
+
+    def test_a_first_task_has_no_earlier_research(self):
+        with mock.patch.object(pa, "ask", side_effect=[(json.dumps({"research": False}), 0.001)]) as ask:
+            pa.research(SHOP, "add a retry to the shipping API call")
+        self.assertNotIn("Already researched", ask.call_args[0][0])
+
     def test_an_older_twocents_gets_the_research_in_the_reply(self):
         pa.agent.advisor._host = {}  # it didn't say it takes advice sent later
         out, calls = self.review("task_started", [{"research": True, "needs": ["retry"]}, [GOOD]], prompt="call the shipping API with retries")

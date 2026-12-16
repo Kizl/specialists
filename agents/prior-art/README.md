@@ -30,7 +30,8 @@ tells the coding agent straight away, in one of two ways (`--start` in its `args
 - **`consider`**: "Before you build this, look for what already exists", naming what to look for. Nothing is researched: it's instant,
   and costs only the triage call.
 
-Within a session it doesn't suggest the same thing twice, or point the agent to code the agent wrote itself. A question the agent
+Within a session it doesn't suggest the same thing twice, or point the agent to code the agent wrote itself. Triage knows what
+the session has already researched, so an answer or a decision about that work ("build it in the app") isn't researched again. A question the agent
 asks with `consult` is answered in full before it goes on. With twocents 0.5.0, which has no `wait_for_advice`, it researches in the
 background without asking the agent to wait.
 
