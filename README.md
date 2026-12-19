@@ -111,7 +111,7 @@ something wrong in real work, record it with `twocents audit label` or `audit mi
 cases with `twocents audit export`.
 
 To see why an agent kept quiet on real work, turn on `"debug": true` in its entry in `~/.twocents/config.json`
-(a twocents newer than 0.8.0), then run `twocents audit edits --debug`. Each agent says whether it skipped the edit and
+(twocents 0.9.0 or later), then run `twocents audit edits --debug`. Each agent says whether it skipped the edit and
 why (not code, not a git repo, outside any module) or what it checked: the imports it looked at, what the model
 found, and what it dropped as too unsure. In an agent, `kit.why("...")` adds a reason, and everything `kit.log`
 records during a review is included. None of it reaches the coding agent. Turn it off when you're done.
