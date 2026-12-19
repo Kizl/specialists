@@ -44,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Iterable
 
 __all__ = ["Advisor", "Advice", "Event", "AddedLine", "Outcome", "Reply"]
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 TASK_STARTED = "task_started"
 TASK_CLARIFIED = "task_clarified"
@@ -73,7 +73,7 @@ class Outcome:
 @dataclass
 class Reply:
     """reply: the driving agent answered one of your findings or notes. Advice you return is your answer, handed straight
-    back to the agent. Sent only to you, under that finding's session, and only if the user shares "context" with you."""
+    back to the agent. Sent only to you, under that finding's session. It needs no consent: the agent wrote it for you."""
     finding: str  # the id the agent was shown
     rule: str
     text: str  # what you said
