@@ -255,7 +255,8 @@ class Protocol(unittest.TestCase):
                            capture_output=True, text=True, timeout=20)
         out = {m["id"]: m["result"] for m in map(json.loads, r.stdout.splitlines())}
         self.assertEqual(out[1]["tools"][0]["inputSchema"]["properties"]["event"]["properties"]["type"]["enum"],
-                         ["task_started", "task_clarified", "file_changed", "context_shared", "consult", "reply"])
+                         ["task_started", "task_clarified", "file_changed", "context_shared", "consult", "reply",
+                          "session_changed"])
         self.assertEqual(out[2]["structuredContent"], {"advice": []})
 
 

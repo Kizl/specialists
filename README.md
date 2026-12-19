@@ -48,6 +48,11 @@ the advice was wrong or doesn't fit, for example a deliberate choice it misread,
 counts as a decline, so the agent doesn't raise it again. Replies need no `"context"` setting: each is the coding agent's own short answer,
 written for the one agent whose advice it answers.
 
+**They keep track of sessions.** Under a twocents newer than 0.7.0, the agents hear when a coding session starts, resumes, is compacted
+or ends. A session the user clears starts with an empty memory. A resumed one keeps what was turned down and why. When memory runs
+short, sessions that ended are dropped first. `kit.Agent` does this by default, and `on_session` lets an agent do more, such as repeat
+the one point that matters after the coding agent's history is compacted.
+
 ## What leaves your machine
 
 The agents call models through [Claude Code](https://claude.com/claude-code), with your login and at your cost: mostly `claude-haiku-5-5`, at about $0.001 a call. `prior-art`

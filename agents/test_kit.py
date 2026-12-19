@@ -6,7 +6,7 @@ from unittest import mock
 
 import kit
 from kit import Agent, Tasks
-from twocents_advisor import Advice, Event, Outcome, Reply
+from twocents_advisor import Advice, Event, Lifecycle, Outcome, Reply
 
 
 class OnlyAdvises(unittest.TestCase):
@@ -122,6 +122,52 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(list(self.agent._sessions), ["2", "3", "4"])
 
 
+def changed(change, session="s", reason=""):
+    return Event(type="session_changed", session=session, lifecycle=Lifecycle(change=change, reason=reason))
+
+
+class LifecycleTest(unittest.TestCase):
+    def setUp(self):
+        self.agent = Agent("a", events=["file_changed"])
+        self.log = mock.patch.object(kit, "log")
+        self.log.start()
+        self.addCleanup(self.log.stop)
+
+    def test_it_subscribes_by_default(self):
+        self.assertIn("session_changed", self.agent.advisor.events)
+        self.assertNotIn("session_changed", Agent("b", events=["file_changed"], lifecycle=False).advisor.events)
+
+    def test_a_cleared_session_starts_with_an_empty_memory(self):
+        self.agent._review(outcome("declined"))
+        self.agent._review(changed("resumed", reason="resume"))
+        self.assertTrue(self.agent.memory("s").declined(), "a resumed session keeps what it knew")
+        self.agent._review(changed("started", reason="clear"))
+        self.assertFalse(self.agent.memory("s").declined())
+
+    def test_the_end_of_a_session_it_never_knew_leaves_nothing(self):
+        self.assertEqual(self.agent._review(changed("ended", session="ghost")), [])
+        self.assertNotIn("ghost", self.agent._sessions)
+
+    def test_ended_sessions_are_dropped_first(self):
+        self.agent.MAX_SESSIONS = 3
+        for s in ("old", "done", "live"):
+            self.agent.memory(s)
+        self.agent._review(changed("ended", session="done"))
+        self.agent.memory("new")
+        self.assertEqual(sorted(self.agent._sessions), ["live", "new", "old"])
+
+    def test_a_resumed_session_is_live_again(self):
+        self.agent.memory("s")
+        self.agent._review(changed("ended"))
+        self.agent._review(changed("resumed"))
+        self.assertFalse(self.agent.memory("s").ended)
+
+    def test_it_can_speak_after_compaction(self):
+        self.agent.on_session(lambda lc, ev, m: [Advice.note("keep", "still: wiring stays in main.py")] if lc.change == "compacted" else [])
+        self.assertEqual(self.agent._review(changed("compacted"))[0].text, "still: wiring stays in main.py")
+        self.assertEqual(self.agent._review(changed("resumed")), [])
+
+
 def reply(message, session="s", rule="layout/astray", evidence=""):
     return Event(type="reply", session=session, file="wiring.py",
                  reply=Reply(finding="f1", rule=rule, text="wiring.py is outside the layout", message=message, evidence=evidence))
@@ -139,7 +185,7 @@ class ReplyTest(unittest.TestCase):
         return mock.patch.object(kit, "ask", fake), mock.patch.object(kit, "log")
 
     def test_it_subscribes_to_replies(self):
-        self.assertEqual(self.agent.advisor.events, ["file_changed", "reply"])
+        self.assertEqual(self.agent.advisor.events, ["file_changed", "reply", "session_changed"])
         self.assertNotIn("reply", Agent("x", events=["file_changed"], replies=False).advisor.events)
 
     def test_it_answers_a_question(self):

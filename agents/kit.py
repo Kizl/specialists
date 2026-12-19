@@ -112,6 +112,7 @@ class Memory:
 
     def __init__(self, session):
         self.session, self.outcomes, self.state, self.lock = session, [], {}, threading.Lock()
+        self.ended = False  # the coding agent's session closed; it may still be resumed, but its memory goes first
 
     def heard(self, outcome, file=""):
         with self.lock:
@@ -176,15 +177,16 @@ class Agent:
 
     MAX_SESSIONS = 200
 
-    def __init__(self, name, events, outcomes=True, replies=True, role="", **kw):
+    def __init__(self, name, events, outcomes=True, replies=True, lifecycle=True, role="", **kw):
         """outcomes: hear what came of each issue it raised. Notes have no outcome, so an agent that only sends notes can leave it off.
-        replies: the coding agent may answer any finding or note, and this agent answers back (see on_reply). role: one sentence on what
-        this agent does, for that answer."""
-        extra = (["finding_outcome"] if outcomes else []) + (["reply"] if replies else [])
+        replies: the coding agent may answer any finding or note, and this agent answers back (see on_reply). lifecycle: hear when a
+        session starts, resumes, is compacted or ends, and manage memory by it (see on_session). role: one sentence on what this agent
+        does, for that answer."""
+        extra = (["finding_outcome"] if outcomes else []) + (["reply"] if replies else []) + (["session_changed"] if lifecycle else [])
         self.advisor = Advisor(name, events=[*events, *extra], **kw)
         self.name, self.role = name, role
         self._sessions, self._lock = OrderedDict(), threading.Lock()
-        self._handle, self._on_outcome, self._on_reply, self._reply_context = None, None, None, None
+        self._handle, self._on_outcome, self._on_reply, self._reply_context, self._on_session = None, None, None, None, None
         self.advisor.review(self._review)
 
     def handle(self, fn):
@@ -199,6 +201,13 @@ class Agent:
     def on_reply(self, fn):
         """fn(reply, event, memory) returns the answer, as advice. Without it, answer_reply does: one model call."""
         self._on_reply = fn
+        return fn
+
+    def on_session(self, fn):
+        """fn(lifecycle, event, memory) runs after the default handling of a session change, and may return advice: after "compacted",
+        for example, the one point the coding agent must not lose. By default a session that starts (new, or cleared) gets an empty
+        memory, a resumed one keeps what it had, and an ended one is kept until memory is short, then dropped before any live one."""
+        self._on_session = fn
         return fn
 
     def reply_context(self, fn):
@@ -230,8 +239,36 @@ class Agent:
             m = self._sessions.pop(session, None) or Memory(session)
             self._sessions[session] = m
             while len(self._sessions) > self.MAX_SESSIONS:
-                self._sessions.popitem(last=False)
+                # Sessions that ended go first, oldest first; then the least recently used.
+                gone = next((k for k, v in self._sessions.items() if v.ended), None)
+                if gone is None:
+                    self._sessions.popitem(last=False)
+                else:
+                    del self._sessions[gone]
             return m
+
+    def forget(self, session):
+        """Drop everything this agent remembers of session."""
+        with self._lock:
+            self._sessions.pop(session, None)
+
+    def _session_changed(self, event):
+        lc = event.lifecycle
+        if not lc:
+            return []
+        if lc.change == "started":
+            self.forget(event.session)  # a new conversation, or the old one cleared: nothing said before is in it
+        elif lc.change == "ended":
+            with self._lock:
+                m = self._sessions.get(event.session)
+            if m is None:
+                return []  # nothing remembered, nothing to keep
+            m.ended = True
+        memory = self.memory(event.session)
+        if lc.change in ("started", "resumed"):
+            memory.ended = False
+        log(session_changed=lc.change, reason=lc.reason, session=event.session)
+        return list(self._on_session(lc, event, memory) or []) if self._on_session else []
 
     def later(self, event, fn):
         """Run fn in the background while telling twocents this agent is working on the session, then send what it returns."""
@@ -249,6 +286,8 @@ class Agent:
         return t
 
     def _review(self, event):
+        if event.type == "session_changed":
+            return self._session_changed(event)
         memory = self.memory(event.session)
         if event.type == "reply":
             if not event.reply:
