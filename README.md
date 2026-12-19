@@ -42,6 +42,12 @@ read and search, and nothing else: `agents/kit.py` refuses to give a model a too
 tells it when the coding agent fixes, declines or ignores a finding. An agent can also keep working after it replies, and speak when it's
 ready. That advice reaches the coding agent with its next step or turn, so the reviewers still reply within the review.
 
+**The coding agent can answer them.** With a twocents newer than 0.6.0, the coding agent can `reply` to any finding or note, and only the agent that
+sent it hears. The agent answers back with one model call: it answers the question, or says why its advice still stands. When the reply shows
+the advice was wrong or doesn't fit, for example a deliberate choice it misread, it withdraws it for the rest of that session. A withdrawal
+counts as a decline, so the agent doesn't raise it again. Replies carry the coding agent's words, so an agent hears them only if you share
+`"context"` with it.
+
 ## What leaves your machine
 
 The agents call models through [Claude Code](https://claude.com/claude-code), with your login and at your cost: mostly `claude-haiku-5-5`, at about $0.001 a call. `prior-art`

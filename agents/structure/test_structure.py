@@ -122,6 +122,14 @@ class Watching(unittest.TestCase):
             got += self.run_events(self.created(f))
         self.assertEqual(got, [["layout"], [], [], [], ["layout/astray"], []])
 
+    def test_a_declined_layout_is_not_watched(self):
+        from twocents_advisor import Outcome
+        got = self.run_events(self.event("task_started", prompt="build a lobby for a game"), reply=[(json.dumps(LOBBY), 0)])
+        declined = self.event("finding_outcome", outcome=Outcome(finding="f", rule="layout", text="...", result="declined",
+                                                                  reason="the user wants one flat file"))
+        got += self.run_events(declined, self.created("src/rules.ts"))
+        self.assertEqual(got, [["layout"], [], []])
+
     def test_no_layout_no_watching(self):
         got = self.run_events(self.event("task_started", prompt="build a lobby for a game"), reply=[(json.dumps({**LOBBY, "applies": False}), 0)])
         got += self.run_events(self.created("src/rules.ts"))

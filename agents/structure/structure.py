@@ -278,8 +278,16 @@ def lost(root, watch):
 
 
 tasks = Tasks()
-agent = Agent("structure", events=["task_started", "task_clarified", "file_changed"], outcomes=False, version="0.3.0",
-              description="Suggests where code should go, in a new project and when existing code is reorganised, and watches whether it goes there.")
+# It hears outcomes too, so a layout the coding agent declined isn't pressed on it again.
+agent = Agent("structure", events=["task_started", "task_clarified", "file_changed"], version="0.4.0",
+              description="Suggests where code should go, in a new project and when existing code is reorganised, and watches whether it goes there.",
+              role="You suggest where code should go, so that rules live in modules that do no IO and everything else only translates, and "
+                   "you watch whether it goes there.")
+
+
+@agent.reply_context
+def layout(reply, event, memory):
+    return memory.state.get("plan", "")
 
 
 @agent.handle
@@ -292,10 +300,13 @@ def review(event, memory):
         if found:
             watch.update(seen)  # only what it advised on: a plan it kept to itself is nothing to hold the agent to
             memory.state["advised"] = True  # at most one plan a session: after that, it only watches
+            memory.state["plan"] = f"The layout you suggested at the start:\n{found[0]}"
             return [Advice.note("layout", f"{found[0]}\n{found[1]}")]
     if event.type != "file_changed" or not event.file:
         return []
-    out = lost(event.project, watch)
+    if any(o.rule == "layout" for o, _ in memory.declined()):
+        return []  # it turned the layout down: nothing here to watch for
+    out = [] if memory.turned_down("split/lost", "") else lost(event.project, watch)
     if new_file(event.diff) and (note := astray(event.file, watch)):
         out.append(note)
     return out

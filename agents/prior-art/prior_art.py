@@ -424,8 +424,10 @@ def search(root, task, session, plan, files, man, kind, deps, before, repo, trac
     return out
 
 
-agent = Agent("prior-art", events=["task_started", "task_clarified", "file_changed", "context_shared", "consult"], outcomes=False, version="0.3.0",
-              description="Finds code and libraries that already do what the agent is about to build.")
+agent = Agent("prior-art", events=["task_started", "task_clarified", "file_changed", "context_shared", "consult"], outcomes=False, version="0.4.0",
+              description="Finds code and libraries that already do what the agent is about to build.",
+              role="You look for existing code, libraries and products that already do what it is about to build, so it can reuse them "
+                   "instead of building them again.")
 
 
 tasks = Tasks()

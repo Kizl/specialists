@@ -6,7 +6,7 @@ from unittest import mock
 
 import kit
 from kit import Agent, Tasks
-from twocents_advisor import Advice, Event, Outcome
+from twocents_advisor import Advice, Event, Outcome, Reply
 
 
 class OnlyAdvises(unittest.TestCase):
@@ -120,6 +120,61 @@ class AgentTest(unittest.TestCase):
         for i in range(5):
             self.agent.memory(str(i))
         self.assertEqual(list(self.agent._sessions), ["2", "3", "4"])
+
+
+def reply(message, session="s", rule="layout/astray", evidence=""):
+    return Event(type="reply", session=session, file="wiring.py",
+                 reply=Reply(finding="f1", rule=rule, text="wiring.py is outside the layout", message=message, evidence=evidence))
+
+
+class ReplyTest(unittest.TestCase):
+    def setUp(self):
+        self.agent = Agent("structure", events=["file_changed"], outcomes=False, role="You suggest where code goes.")
+        self.prompts = []
+
+    def answer(self, text):
+        def fake(prompt, **kw):
+            self.prompts.append((prompt, kw))
+            return text, 0.001
+        return mock.patch.object(kit, "ask", fake), mock.patch.object(kit, "log")
+
+    def test_it_subscribes_to_replies(self):
+        self.assertEqual(self.agent.advisor.events, ["file_changed", "reply"])
+        self.assertNotIn("reply", Agent("x", events=["file_changed"], replies=False).advisor.events)
+
+    def test_it_answers_a_question(self):
+        ask, log = self.answer('{"answer": "Put it in the entry point.", "withdraw": false}')
+        with ask, log:
+            out = self.agent._review(reply("where should it go then?"))
+        self.assertEqual([(a.rule, a.text) for a in out], [("reply/layout/astray", "Put it in the entry point.")])
+        prompt = self.prompts[0][0]
+        self.assertIn("You are structure", prompt)
+        self.assertIn("where should it go then?", prompt)
+        self.assertIn("wiring.py is outside the layout", prompt)
+        self.assertEqual(self.agent.memory("s").declined(), [])
+
+    def test_a_reasonable_choice_withdraws_the_advice_for_that_session_only(self):
+        ask, log = self.answer('{"answer": "", "withdraw": true}')
+        with ask, log:
+            out = self.agent._review(reply("it only wires modules together, on purpose", evidence=""))
+        self.assertIn("won't raise this again", out[0].text)
+        self.assertTrue(self.agent.memory("s").turned_down("layout/astray", ""))
+        self.assertIn("on purpose", self.agent.memory("s").history())
+        self.assertFalse(self.agent.memory("other").turned_down("layout/astray", ""))
+
+    def test_nothing_to_add_sends_nothing(self):
+        ask, log = self.answer('{"answer": "", "withdraw": false}')
+        with ask, log:
+            self.assertEqual(self.agent._review(reply("ok, will move it")), [])
+
+    def test_its_own_context_and_its_own_answer(self):
+        self.agent.reply_context(lambda r, ev, m: "modules/bookings, adapters/")
+        ask, log = self.answer('{"answer": "fine", "withdraw": false}')
+        with ask, log:
+            self.agent._review(reply("?"))
+        self.assertIn("<context>\nmodules/bookings, adapters/\n</context>", self.prompts[0][0])
+        self.agent.on_reply(lambda r, ev, m: [Advice.note("mine", r.message.upper())])
+        self.assertEqual(self.agent._review(reply("hi"))[0].text, "HI")
 
 
 if __name__ == "__main__":

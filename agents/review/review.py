@@ -532,8 +532,13 @@ def main():
     a = ap.parse_args()
     name = a.name
     # It replies within the review, so a late finding can still wake the coding agent.
-    agent = Agent(name, events=["file_changed", "context_shared"], version="0.3.0", description=f"Reviews plans and edits against one principle: {name}.")
+    agent = Agent(name, events=["file_changed", "context_shared"], version="0.4.0", description=f"Reviews plans and edits against one principle: {name}.",
+                  role=f"You review its plans and edits against one principle, `{name}`.")
     bursts = Bursts()
+
+    @agent.reply_context
+    def rules(reply, event, memory):
+        return principle(name)
 
     @agent.handle
     def review(event, memory):
