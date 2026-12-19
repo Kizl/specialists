@@ -39,7 +39,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kit import UNCLEAR, Agent, Tasks, ask, in_git, list_files, log, parse  # noqa: E402
+from kit import UNCLEAR, Agent, Tasks, ask, in_git, list_files, log, parse, why  # noqa: E402
 from twocents_advisor import Advice  # noqa: E402
 
 MODEL = os.environ.get("PRIOR_ART_MODEL", "claude-haiku-5-5")
@@ -342,6 +342,7 @@ def research(root, task, session="", wait=None, background=None, earlier=(), not
     noted(plan) is called when this task is researched."""
     start, task = time.time(), task.strip()[:6000]
     if len(task.split()) < 4 or task.startswith("/"):
+        why("skipped: the task is a slash command or under four words")
         return []
     repo = in_git(root)  # sessions also start in places like the home folder, which must not be searched
     before = new_code(root) if repo else ""
@@ -357,6 +358,7 @@ def research(root, task, session="", wait=None, background=None, earlier=(), not
     plan = parse(text, "{", "}")
     trace = dict(task=task[:80], needs=plan.get("needs"), triage_s=round(time.time() - start, 1), cost=cost)
     if plan.get("research") is not True:
+        why("checked: triage found nothing worth looking up for this task")
         log(**trace, found=[])
         return []
     if plan.get("unclear") is True and wait:
@@ -471,6 +473,7 @@ def review(event, memory):
         memory.state.setdefault("wrote", set()).add(event.file)
     task = tasks.text(event)
     if not task:
+        why(f"nothing to research: no task text in a {event.type} event")
         return []
     asked = event.type in ("task_started", "task_clarified")
     start = []

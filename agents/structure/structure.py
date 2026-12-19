@@ -32,7 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "review"))
-from kit import MODEL, UNCLEAR, Agent, Tasks, ask, in_git, list_files, log, parse  # noqa: E402
+from kit import MODEL, UNCLEAR, Agent, Tasks, ask, in_git, list_files, log, parse, why  # noqa: E402
 from layout import CODE, SKIP  # noqa: E402
 from twocents_advisor import Advice  # noqa: E402
 
@@ -206,17 +206,21 @@ def plan(root, task, wait=None, watch=None):
     """The advice for a task as (message, fix), or None. watch, a dict, gets what to keep an eye on afterwards."""
     start, task = time.time(), task.strip()[:8000]
     if len(task.split()) < 4 or task.startswith("/") or not in_git(root):
+        why("no layout: " + (f"the project ({root}) is not a git repo" if not in_git(root) else "the task is a slash command or under four words"))
         return None
     if not is_new(root):
-        return split(root, task, watch) if REORGANISE.search(task) else None
+        if not REORGANISE.search(task):
+            why(f"no layout: the project already has more than {NEW} code files, and the task doesn't reorganise it")
+            return None
+        return split(root, task, watch)
     files = "\n".join(list_files(root)[:60]) or "none"
     text, cost = ask(PLAN % dict(principle=PRINCIPLE, files=files, task=task, unclear=UNCLEAR), model=MODEL, system=SYSTEM, effort="low")  # speed matters: the first files come soon
     d = parse(text, "{", "}")
     modules = [(n, m) for n, m in named(d.get("modules"), 3) if not TECHNICAL.match(n)]
-    why = ("waiting to learn what is meant" if d.get("unclear") is True else "not a program with rules" if d.get("applies") is not True
+    silent = ("waiting to learn what is meant" if d.get("unclear") is True else "not a program with rules" if d.get("applies") is not True
            else "no module named for what it is about" if not modules else "")
-    log(task=task[-80:], modules=[n for n, _ in modules], silent=why, cost=round(cost, 5), seconds=round(time.time() - start, 1))
-    if why:
+    log(task=task[-80:], modules=[n for n, _ in modules], silent=silent, cost=round(cost, 5), seconds=round(time.time() - start, 1))
+    if silent:
         if d.get("unclear") is True and wait:
             wait()
         return None
@@ -294,6 +298,8 @@ def layout(reply, event, memory):
 def review(event, memory):
     watch = memory.state.setdefault("watch", {})
     task = tasks.text(event)
+    if task and memory.state.get("advised"):
+        why("no layout: it already advised one in this session")
     if task and not memory.state.get("advised"):
         seen = {}
         found = plan(event.project, task, wait=lambda: tasks.wait(event), watch=seen)
@@ -305,7 +311,10 @@ def review(event, memory):
     if event.type != "file_changed" or not event.file:
         return []
     if any(o.rule == "layout" for o, _ in memory.declined()):
+        why("not watching: the coding agent declined the layout")
         return []  # it turned the layout down: nothing here to watch for
+    if not watch.get("modules"):
+        why(f"nothing to watch: no layout was advised in this session, so {event.file} can't stray from one")
     out = [] if memory.turned_down("split/lost", "") else lost(event.project, watch)
     if new_file(event.diff) and (note := astray(event.file, watch)):
         out.append(note)

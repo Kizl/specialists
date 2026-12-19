@@ -110,6 +110,12 @@ It calls the model for every case, and exits 1 on any miss, false alarm or error
 something wrong in real work, record it with `twocents audit label` or `audit miss`, then add it to the
 cases with `twocents audit export`.
 
+To see why an agent kept quiet on real work, turn on `"debug": true` in its entry in `~/.twocents/config.json`
+(a twocents newer than 0.8.0), then run `twocents audit edits --debug`. Each agent says whether it skipped the edit and
+why (not code, not a git repo, outside any module) or what it checked: the imports it looked at, what the model
+found, and what it dropped as too unsure. In an agent, `kit.why("...")` adds a reason, and everything `kit.log`
+records during a review is included. None of it reaches the coding agent. Turn it off when you're done.
+
 Keep `unknown-errors` advisory. A fix inside a catch body leaves the quoted `catch` line unchanged, so as a
 `required` rule it could hold the agent after the problem is fixed.
 

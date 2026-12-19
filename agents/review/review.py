@@ -40,7 +40,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kit import MODEL, Agent, ask, in_git, log, parse  # noqa: E402
+from kit import MODEL, Agent, ask, in_git, log, parse, why  # noqa: E402
 from layout import CODE, SKIP, Resolver, imports, module_of, module_parents  # noqa: E402
 from origin import remember, says, trace, unchanged  # noqa: E402
 from twocents_advisor import Advice, AddedLine  # noqa: E402
@@ -162,9 +162,11 @@ def boundaries(root, file, added, moves):
     parents = module_parents(root)
     here = module_of(file, parents)
     if not here:
+        why(f"checked: {file} is in no module, so it has no module boundary to cross")
         return []
     path = Path(root, file)
     if not path.is_file():
+        why(f"skipped: {file} is gone")
         return []
     new, out, resolver = {a.line: a.text for a in added}, [], Resolver(root)
     # Splitting up a module takes its imports along. What the moved code's old file imported, in this same module, isn't a new dependency.
@@ -173,7 +175,10 @@ def boundaries(root, file, added, moves):
         if module_of(m.path, parents) == here:
             had |= {resolver.resolve(m.path, spec) for _, spec in imports(m.path, "\n".join(m.original))}
     firm = posixpath.basename(here.rsplit("/", 1)[0]) == "modules"  # not when a model worked out from the docs what the modules are
-    for line, spec in imports(file, path.read_text(errors="replace")):
+    found = imports(file, path.read_text(errors="replace"))
+    added_imports = [spec for line, spec in found if line in new]
+    why(f"checked {len(added_imports)} import(s) this edit added in module {here}: " + (", ".join(added_imports[:8]) if added_imports else "none"))
+    for line, spec in found:
         target = line in new and resolver.resolve(file, spec)
         if not target or target == here or target.startswith(here + "/") or module_of(target, parents) == here or not (target.endswith(CODE) or target in resolver.dirs):
             continue
@@ -239,6 +244,7 @@ def judge(root, name, file, diff, added, lines, moves, scope, memory=None):
     look = LOOKS[name]
     parents = module_parents(root) if look["in_module"] else {}
     if look["in_module"] and not module_of(file, parents):
+        why(f"skipped: {file} is in no module, and {name} applies only inside modules")
         return []
     old = {a.line: lines[a.line].source for a in added if unchanged(a.line, added, lines) and old_problem(name, lines[a.line].source.path, parents)}
     if scope == "new" and all(a.line in old and old[a.line].gone for a in added if says(a.text)):
@@ -300,7 +306,10 @@ def split(found, added, old, scope, root, file):
 
 def review_change(name, root, file, diff, added, session="", scope="new", memory=None):
     """memory: what the coding agent did with this reviewer's earlier advice in the session (kit.Memory)."""
-    if not file.endswith(CODE) or SKIP.search(file) or TEST.search(file) or not added or not in_git(root):
+    skip = ("not a code file" if not file.endswith(CODE) else "a generated or vendored path" if SKIP.search(file) else "a test" if TEST.search(file)
+            else "the edit adds no lines" if not added else f"the project ({root}) is not a git repo" if not in_git(root) else "")
+    if skip:
+        why(f"skipped: {file}: {skip}")
         return []
     lines, moves = trace(root, file, added, diff, session)
     if name == "module-boundaries":
@@ -332,9 +341,11 @@ def plan_review(name, root, plan, memory=None):
     """Notes on a plan the coding agent shared, before it writes the code. Each must quote the plan."""
     plan = str(plan or "").strip()[:8000]
     if len(plan.split()) < 6 or not in_git(root):
+        why("skipped the plan: " + ("it is under six words" if len(plan.split()) < 6 else f"the project ({root}) is not a git repo"))
         return []
     parents = module_parents(root) if name != "unknown-errors" else {}
     if name != "unknown-errors" and not parents and "modules/" not in plan:
+        why("skipped the plan: there are no modules here, and the plan names none")
         return []  # these principles apply inside modules, and there are none here, nor planned
     modules = sorted(f"{p}/{d.name}" for p in parents if Path(root, p).is_dir() for d in Path(root, p).iterdir() if d.is_dir())
     where = ("Modules in this repo: " + ", ".join(modules[:30]) + "\n\n") if modules else ""
@@ -545,6 +556,7 @@ def main():
         if event.type == "context_shared":
             return [advice(f) for f in follow_up(plan_review(name, event.project, event.context, memory), "", event.project, memory)]
         if event.type != "file_changed" or not event.file:
+            why(f"nothing to review in a {event.type} event")
             return []
         remember(event.session, event.file, event.diff)  # what this edit cut, at once: another file may be pasting it now
         diff, added, ticket = bursts.start(event)

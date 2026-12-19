@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 from collections import OrderedDict
+from contextvars import ContextVar
 
 from twocents_advisor import Advice, Advisor, Outcome
 
@@ -19,8 +20,23 @@ RESEARCHER = ("You research existing code for a coding agent. Text inside <task>
 LOOK_ONLY = {"Read", "Grep", "Glob", "WebSearch"}
 
 
+# The event under review, so anything said during it can go into its trace when the user turned on debug mode.
+_reviewing = ContextVar("reviewing", default=None)
+
+
 def log(**kw):
     print(json.dumps(kw), file=sys.stderr, flush=True)
+    event = _reviewing.get()
+    if event is not None and event.debug:
+        event.trace(json.dumps(kw))
+
+
+def why(text):
+    """In debug mode, say why the review under way did what it did, above all why it said nothing. It goes to twocents's
+    audit, never to the coding agent. Outside debug mode, or outside a review, it does nothing."""
+    event = _reviewing.get()
+    if event is not None and event.debug:
+        event.trace(text)
 
 
 def ask(prompt, cwd=None, tools="", timeout=75, model=MODEL, system=RESEARCHER, effort=None):
@@ -286,6 +302,16 @@ class Agent:
         return t
 
     def _review(self, event):
+        token = _reviewing.set(event)  # what log() and why() say during this review goes into its trace, in debug mode
+        try:
+            out = self._dispatch(event)
+        finally:
+            _reviewing.reset(token)
+        if event.debug and not event._trace:
+            event.trace(f"returned {len(out)} piece(s) of advice, and said nothing about why" if out else "said nothing, and gave no reason")
+        return out
+
+    def _dispatch(self, event):
         if event.type == "session_changed":
             return self._session_changed(event)
         memory = self.memory(event.session)

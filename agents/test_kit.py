@@ -122,6 +122,37 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(list(self.agent._sessions), ["2", "3", "4"])
 
 
+class DebugTest(unittest.TestCase):
+    def setUp(self):
+        self.agent = Agent("a", events=["file_changed"], outcomes=False, replies=False, lifecycle=False)
+
+        @self.agent.handle
+        def review(event, memory):
+            if event.file == "notes.md":
+                kit.why("skipped: notes.md is not code")
+            elif event.file == "a.py":
+                kit.log(review="a", found=[])
+            return []
+
+    def run_review(self, file, debug):
+        ev = Event(type="file_changed", session="s", file=file)
+        ev.debug = debug
+        with mock.patch.object(kit.sys, "stderr"):
+            self.agent._review(ev)
+        return ev._trace
+
+    def test_why_and_log_go_into_the_trace_only_in_debug_mode(self):
+        self.assertEqual(self.run_review("notes.md", True), ["skipped: notes.md is not code"])
+        self.assertEqual(self.run_review("a.py", True), ['{"review": "a", "found": []}'])
+        self.assertEqual(self.run_review("notes.md", False), [])
+
+    def test_a_quiet_review_says_it_gave_no_reason(self):
+        self.assertEqual(self.run_review("b.py", True), ["said nothing, and gave no reason"])
+
+    def test_outside_a_review_why_does_nothing(self):
+        kit.why("stray")  # no event under review: must not raise
+
+
 def changed(change, session="s", reason=""):
     return Event(type="session_changed", session=session, lifecycle=Lifecycle(change=change, reason=reason))
 
