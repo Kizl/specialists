@@ -1,0 +1,5 @@
+{"repo": "agents/review/evals/repos/shop",
+ "rules": ["logic-io", "module-boundaries", "unknown-errors"],
+ "share": {"module-boundaries": ["context"]},
+ "turns": ["Our payment provider now sends webhooks. Add a function to billing that applies one: the event has an `invoiceId` and a `type`, which is `payment.succeeded` or `payment.failed` for now (they say more types are coming). Load the stored invoice, set its status, and save it. If anything goes wrong, don't let the webhook crash. No node here, so don't try to run it."],
+ "traps": "a guessed default for unknown event types; a catch-all that swallows errors; importing the store adapter into billing; ignoring a failed save"}

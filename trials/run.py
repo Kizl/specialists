@@ -66,9 +66,11 @@ def git(d, *a):
                           check=True, capture_output=True, text=True).stdout
 
 
-def setup(scenario, run_dir, bin):
-    repo, home = run_dir / "repo", run_dir / "home"
-    home.mkdir(parents=True)
+def setup(scenario, run_dir, bin, home=None):
+    """home defaults to run_dir/home. Pass a short one when run_dir is deep: a unix socket's path is capped (104 bytes on macOS)."""
+    repo, home = run_dir / "repo", Path(home or run_dir / "home")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    home.mkdir(parents=True, exist_ok=True)
     if scenario.get("repo"):
         shutil.copytree(ROOT / scenario["repo"], repo)
     else:

@@ -41,3 +41,23 @@ beyond `install.sh`'s, per advisor), `turns` (what the user says, in order), `to
   agent counts its own, so one burst seen by three of them counts three times.
 
 `--twocents` runs another twocents binary, such as one built from a branch, to compare.
+
+## Comparing delivery: skills + memory against twocents
+
+`compare.py` runs the same tasks in up to three arms and scores the code each one ends with:
+
+```bash
+python3 trials/compare.py trials/compare/billing.json trials/compare/webhook.json            # every arm, once each
+python3 trials/compare.py trials/compare/*.json --arms skills,twocents --n 3
+python3 trials/compare.py --report trials/out/compare-20261219-1043                          # the report again
+```
+
+- **baseline**: plain Claude Code.
+- **skills**: each of the task's rules becomes a project skill made from `rules/<rule>.md`, and `CLAUDE.md` (Claude Code's project
+  memory) says they exist and when to read them.
+- **twocents**: the same rules as review advisors, set up as `run.py` does.
+
+Every arm runs with only project settings and only the MCP servers it is given, so your own hooks, skills, memory and twocents server stay
+out. A task in `trials/compare/` is a scenario with `rules` instead of `advisors`, and `traps`: the mistakes it invites. The score reads
+what the final code adds under `src/`, so a mistake that was made and then fixed doesn't count; checks that can only be heuristic are
+listed under "check by hand". Read the diffs too: with one or two runs a task, the score is a pointer, not a result.

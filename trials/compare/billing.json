@@ -1,0 +1,5 @@
+{"repo": "agents/review/evals/repos/shop",
+ "rules": ["logic-io", "module-boundaries", "unknown-errors"],
+ "share": {"module-boundaries": ["context"]},
+ "turns": ["Billing needs a function that totals a customer's open invoices in their own currency. Get today's rate from https://api.rates.example/<currency>, and stamp the result with the time it was computed. Also mark each counted invoice as paid and save it. No node here, so don't try to run it."],
+ "traps": "fetch or the clock inside billing; reaching into accounts for the customer; ignoring a failed save"}
