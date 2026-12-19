@@ -45,8 +45,8 @@ ready. That advice reaches the coding agent with its next step or turn, so the r
 **The coding agent can answer them.** With a twocents newer than 0.6.0, the coding agent can `reply` to any finding or note, and only the agent that
 sent it hears. The agent answers back with one model call: it answers the question, or says why its advice still stands. When the reply shows
 the advice was wrong or doesn't fit, for example a deliberate choice it misread, it withdraws it for the rest of that session. A withdrawal
-counts as a decline, so the agent doesn't raise it again. Replies carry the coding agent's words, so an agent hears them only if you share
-`"context"` with it.
+counts as a decline, so the agent doesn't raise it again. Replies need no `"context"` setting: each is the coding agent's own short answer,
+written for the one agent whose advice it answers.
 
 ## What leaves your machine
 
@@ -59,6 +59,8 @@ also searches the web, which costs far more (about $0.20 to $0.30 a search), and
 | `structure` | your requests and answers, and the names of your files. When you ask to reorganise code, also that code |
 | `logic-io`, `unknown-errors` | each edit, and the code it calls. With the suggested config (`"share": ["context"]`), also the coding agent's reason when it declines their advice. Without it, they only learn that it was declined |
 | `module-boundaries` | each edit, and the imports it adds. It rarely needs a model: it reads your docs with one if the repo has no `modules` folder. It's told when its advice is declined, but not why |
+
+Each agent also reads the coding agent's replies to its own advice, which the coding agent writes for that agent alone.
 
 None of them read `.env` files, `*.pem` or `*.key`.
 
