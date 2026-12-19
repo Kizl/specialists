@@ -48,7 +48,7 @@ the advice was wrong or doesn't fit, for example a deliberate choice it misread,
 counts as a decline, so the agent doesn't raise it again. Replies need no `"context"` setting: each is the coding agent's own short answer,
 written for the one agent whose advice it answers.
 
-**They keep track of sessions.** Under a twocents newer than 0.7.0, the agents hear when a coding session starts, resumes, is compacted
+**They keep track of sessions.** With twocents 0.8.0 or later, the agents hear when a coding session starts, resumes, is compacted
 or ends. A session the user clears starts with an empty memory. A resumed one keeps what was turned down and why. When memory runs
 short, sessions that ended are dropped first. `kit.Agent` does this by default, and `on_session` lets an agent do more, such as repeat
 the one point that matters after the coding agent's history is compacted.
@@ -71,8 +71,9 @@ None of them read `.env` files, `*.pem` or `*.key`.
 
 ## Use with twocents
 
-You need macOS or Linux, Python 3.9 or later, git, Claude Code, signed in, and twocents 0.7.0 or later
-(`go install github.com/Kizl/twocents/cmd/twocents@v0.7.0`). Under an older twocents the agents still work, with less: under 0.6.0,
+You need macOS or Linux, Python 3.9 or later, git, Claude Code, signed in, and twocents 0.8.0 or later
+(`go install github.com/Kizl/twocents/cmd/twocents@v0.8.0`). Under an older twocents the agents still work, with less: under 0.7.0,
+they don't hear when sessions start, resume, are compacted or end; under 0.6.0,
 the coding agent can't reply to them; under 0.5.0,
 `prior-art` can't ask the coding agent to wait and twocents doesn't ask for plans; before 0.5.0, `prior-art` answers only once its
 research is done, and the reviewers don't hear what came of their advice.
